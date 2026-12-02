@@ -1,4 +1,4 @@
-"""Read-only numbers behind the Overview charts: money runway, grant expiry and program pace.
+"""Read-only numbers behind the Overview charts: money runway, grant expiry, program pace and weeks.
 
 Every amount is integer cents and every projection is a plain straight-line calculation
 from recorded, confirmed spending. Nothing here writes to the ledger.
@@ -171,6 +171,40 @@ def week_rows(daily, start, now):
             "average_cents": average, "status": status, "note": note}
 
 
+def program_weeks(programs, daily_by_program, start, end, now):
+    """Each program's spending this week, its typical week and what it can spend each week until the year ends.
+
+    `programs` carries allocated and spent cents per program; `daily_by_program` maps a program code
+    to {date: cents}. The weekly allowance divides what is left by the weeks left, rounded down.
+    """
+    weeks_left = None
+    if end and now <= end:
+        weeks_left = max(1, -(-((end - now).days + 1) // 7))
+    rows = []
+    for row in programs:
+        code = row["program_code"]
+        week = week_rows(daily_by_program.get(code, {}), start, now)
+        remaining = int(row["allocated_cents"]) - int(row["spent_cents"])
+        per_week = max(0, remaining) // weeks_left if weeks_left else None
+        spent, average = week["spent_cents"], week["average_cents"]
+        if remaining < 0:
+            status, note = "over", f"Over budget by {money(-remaining)}."
+        elif per_week is not None and average and average > per_week:
+            status = "tight"
+            note = (f"A typical week ({money(average)}) is more than the {money(per_week)} a week "
+                    f"left for the {weeks_left} week{'s' if weeks_left != 1 else ''} until the year ends.")
+        elif week["status"] == "high":
+            status, note = "high", f"This week ({money(spent)}) is higher than a typical week ({money(average)})."
+        else:
+            status = "ok"
+            note = (f"{money(remaining)} left, about {money(per_week)} a week for the {weeks_left} "
+                    f"week{'s' if weeks_left != 1 else ''} left." if per_week is not None else f"{money(remaining)} left.")
+        rows.append({"code": code, "name": row["name"], "spent_cents": spent, "average_cents": average,
+                     "weeks": week["weeks"], "remaining_cents": remaining, "weeks_left": weeks_left,
+                     "per_week_cents": per_week, "status": status, "note": note})
+    return rows
+
+
 def overview_charts(c, year, now):
     period = c.execute("SELECT starts_on,ends_on FROM academic_period WHERE academic_year=%s", (year,)).fetchone()
     start, end = (period["starts_on"], period["ends_on"]) if period else (None, None)
@@ -191,6 +225,12 @@ def overview_charts(c, year, now):
         sum(COALESCE((SELECT sum(a.cents) FROM active_allocation a WHERE a.budget_id=b.id),0)) AS spent_cents
         FROM budget b JOIN funding f ON f.id=b.funding_id JOIN program p ON p.code=b.program_code
         WHERE f.academic_year=%s GROUP BY b.program_code, p.name ORDER BY p.name""", (year,)).fetchall()
+    by_program = {}
+    for row in c.execute("""SELECT p.purchase_date AS day, b.program_code, sum(a.cents) AS cents
+        FROM active_allocation a JOIN purchase p ON p.id=a.purchase_id JOIN budget b ON b.id=a.budget_id
+        JOIN funding f ON f.id=b.funding_id WHERE f.academic_year=%s AND a.cents>0
+        GROUP BY p.purchase_date, b.program_code""", (year,)):
+        by_program.setdefault(row["program_code"], {})[row["day"]] = int(row["cents"])
     return {
         "year": year,
         "today": now.isoformat(),
@@ -202,6 +242,7 @@ def overview_charts(c, year, now):
         "pace": pace_rows(programs, start, end, now),
         "week": week_rows({day: daily["cash"].get(day, 0) + daily["credit"].get(day, 0)
                            for day in daily["cash"].keys() | daily["credit"].keys()}, start, now),
+        "programs": program_weeks(programs, by_program, start, end, now),
     }
 
 

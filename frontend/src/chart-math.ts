@@ -1,6 +1,6 @@
 // Public demonstration only: an in-memory copy of backend/app/charts.py, so the demo can show
 // the Overview charts without a server. The staff app always uses the server's numbers.
-import type { ExpiryRow, PaceRow, Runway, WeekSummary } from './api';
+import type { ExpiryRow, PaceRow, ProgramWeek, Runway, WeekSummary } from './api';
 
 const DAY = 86_400_000;
 const PACE_WINDOW_DAYS = 90;
@@ -202,4 +202,52 @@ export function weekRows(daily: Record<string, number>, start: string | null, no
     status: average && thisWeek * 100 > average * HIGH_WEEK_PERCENT ? 'high' : 'usual',
     note: `${dollars(thisWeek)} spent so far this week. A typical week over ${span} was ${dollars(average)}.`,
   };
+}
+
+export function programWeeks(
+  programs: { code: string; name: string; allocated_cents: number; spent_cents: number }[],
+  dailyByProgram: Record<string, Record<string, number>>,
+  start: string | null,
+  end: string | null,
+  now: string,
+): ProgramWeek[] {
+  const weeksLeft = end && now <= end ? Math.max(1, Math.ceil((days(now, end) + 1) / 7)) : null;
+  const plural = (n: number) => `week${n !== 1 ? 's' : ''}`;
+  return programs.map((p) => {
+    const week = weekRows(dailyByProgram[p.code] ?? {}, start, now);
+    const remaining = p.allocated_cents - p.spent_cents;
+    const perWeek = weeksLeft ? Math.floor(Math.max(0, remaining) / weeksLeft) : null;
+    const average = week.average_cents;
+    const base = {
+      code: p.code,
+      name: p.name,
+      spent_cents: week.spent_cents,
+      average_cents: average,
+      weeks: week.weeks,
+      remaining_cents: remaining,
+      weeks_left: weeksLeft,
+      per_week_cents: perWeek,
+    };
+    if (remaining < 0) return { ...base, status: 'over', note: `Over budget by ${dollars(-remaining)}.` };
+    if (perWeek !== null && average && average > perWeek)
+      return {
+        ...base,
+        status: 'tight',
+        note: `A typical week (${dollars(average)}) is more than the ${dollars(perWeek)} a week left for the ${weeksLeft} ${plural(weeksLeft!)} until the year ends.`,
+      };
+    if (week.status === 'high')
+      return {
+        ...base,
+        status: 'high',
+        note: `This week (${dollars(week.spent_cents)}) is higher than a typical week (${dollars(average!)}).`,
+      };
+    return {
+      ...base,
+      status: 'ok',
+      note:
+        perWeek !== null
+          ? `${dollars(remaining)} left, about ${dollars(perWeek)} a week for the ${weeksLeft} ${plural(weeksLeft!)} left.`
+          : `${dollars(remaining)} left.`,
+    };
+  });
 }

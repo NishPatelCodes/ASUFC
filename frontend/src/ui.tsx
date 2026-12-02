@@ -37,10 +37,45 @@ export const pages = [
   'Academic years',
   'Reconciliation',
   'Excel import',
+  ...(!DEMO ? (['Names'] as const) : []),
   'Account',
 ] as const;
 export type Page = (typeof pages)[number];
+/** The sidebar shows seven sections; screens inside a section appear as tabs. */
+export const sections: { name: string; views: Page[] }[] = [
+  { name: 'Home', views: ['Overview'] },
+  { name: 'Purchases', views: ['Transactions', 'History'] },
+  { name: 'Funding', views: ['Funding & grants'] },
+  { name: 'Budgets', views: ['Programs & budgets'] },
+  { name: 'Reports', views: ['Reports', 'Financial insights', 'Assistant'] },
+  { name: 'Reconcile', views: ['Reconciliation'] },
+  { name: 'Settings', views: ['Academic years', 'Excel import', 'Names', 'Account', 'Audit log'] },
+].map((s) => ({ ...s, views: s.views.filter((v) => (pages as readonly string[]).includes(v)) as Page[] }));
+export const sectionOf = (view: Page) => sections.find((s) => s.views.includes(view))!;
+/** Tab labels for screens inside a section. */
+export const tabLabel: Partial<Record<Page, string>> = {
+  Transactions: 'Record',
+  History: 'History',
+  Reports: 'Spending',
+  'Financial insights': 'Insights',
+  Assistant: 'Assistant',
+  'Academic years': 'Academic years',
+  'Excel import': 'Import',
+  Names: 'Names',
+  Account: 'Account',
+  'Audit log': 'Activity log',
+};
 export const field = (f: FormData, k: string) => String(f.get(k) || '');
+/** "Nov 23, 2026" for an ISO date; leaves anything else as it is. */
+export const shortDate = (iso?: string | null) =>
+  !iso
+    ? ''
+    : /^\d{4}-\d{2}-\d{2}/.test(iso)
+      ? new Date(iso.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+      : iso;
+/** A program's name for its code, so screens never show bare codes. */
+export const programName = (programs: { code: string; name: string }[], code?: string | null) =>
+  (code && programs.find((p) => p.code === code)?.name) || code || '';
 export function Input({
   name,
   label,
@@ -141,6 +176,7 @@ export function Form({
       {children}
       {error && (
         <p role="alert" className="error">
+          {error !== 'No changes made.' && <b>Not saved. </b>}
           {error}
         </p>
       )}

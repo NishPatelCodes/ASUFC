@@ -3,28 +3,23 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   BarChart3,
   BookOpen,
-  Bot,
-  CalendarRange,
-  FileSpreadsheet,
   History as HistoryIcon,
   Landmark,
   LayoutDashboard,
-  Lightbulb,
   LogOut,
   Menu,
   PiggyBank,
   Plus,
   ReceiptText,
-  ScrollText,
   Search,
   Store,
-  UserRound,
+  Settings,
   Wallet,
 } from 'lucide-react';
 import logo from './brand-logo';
 import { money } from './api';
 import { cn } from './lib/utils';
-import { DEMO, pages, type Data, type Page } from './ui';
+import { DEMO, sectionOf, sections, tabLabel, type Data, type Page } from './ui';
 import { Button } from './components/ui/button';
 import { Sheet, SheetContent } from './components/ui/sheet';
 import {
@@ -40,30 +35,23 @@ import {
 export type HistoryFilter = { query?: string; program?: string };
 export type Go = (page: Page, filter?: HistoryFilter) => void;
 
-const icons: Record<Page, typeof Wallet> = {
-  Overview: LayoutDashboard,
-  Transactions: ReceiptText,
-  History: HistoryIcon,
-  'Funding & grants': Landmark,
-  'Programs & budgets': PiggyBank,
+const icons: Record<string, typeof Wallet> = {
+  Home: LayoutDashboard,
+  Purchases: ReceiptText,
+  Funding: Landmark,
+  Budgets: PiggyBank,
   Reports: BarChart3,
-  'Financial insights': Lightbulb,
-  Assistant: Bot,
-  Reconciliation: Wallet,
-  'Audit log': ScrollText,
-  'Academic years': CalendarRange,
-  'Excel import': FileSpreadsheet,
-  Account: UserRound,
+  Reconcile: Wallet,
+  Settings: Settings,
 };
 
-// Daily work first; rarely used setup pages last.
-const groups: { title: string; pages: Page[] }[] = [
-  { title: 'Daily', pages: ['Overview', 'Transactions', 'History'] },
-  { title: 'Money', pages: ['Funding & grants', 'Programs & budgets'] },
-  { title: 'Check', pages: ['Reports', 'Financial insights', 'Assistant', 'Reconciliation', 'Audit log'] },
-  { title: 'Setup', pages: ['Academic years', 'Excel import', 'Account'] },
+// Daily work first; setup last.
+const groups: { title: string; sections: string[] }[] = [
+  { title: 'Daily', sections: ['Home', 'Purchases'] },
+  { title: 'Money', sections: ['Funding', 'Budgets'] },
+  { title: 'Check', sections: ['Reports', 'Reconcile'] },
+  { title: 'Setup', sections: ['Settings'] },
 ];
-const available = new Set<string>(pages);
 
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
@@ -92,23 +80,25 @@ function NavList({ page, go, onPick }: { page: Page; go: Go; onPick?: () => void
   return (
     <nav aria-label="Finance workspace" className="grid gap-5">
       {groups.map((group) => {
-        const items = group.pages.filter((p) => available.has(p));
+        const items = group.sections
+          .map((name) => sections.find((section) => section.name === name)!)
+          .filter((section) => section && section.views.length);
         if (!items.length) return null;
         return (
           <div key={group.title} className="grid gap-0.5">
             <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
               {group.title}
             </div>
-            {items.map((p) => {
-              const Icon = icons[p];
-              const active = p === page;
+            {items.map((section) => {
+              const Icon = icons[section.name];
+              const active = sectionOf(page).name === section.name;
               return (
                 <button
-                  key={p}
+                  key={section.name}
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => {
-                    go(p);
+                    go(section.views[0]);
                     onPick?.();
                   }}
                   className={cn(
@@ -119,7 +109,7 @@ function NavList({ page, go, onPick }: { page: Page; go: Go; onPick?: () => void
                   )}
                 >
                   <Icon aria-hidden className={cn('size-4 shrink-0', active ? 'text-foreground' : 'text-zinc-500')} />
-                  {p}
+                  {section.name}
                 </button>
               );
             })}
@@ -238,14 +228,17 @@ function SearchPalette({
           </CommandItem>
         </CommandGroup>
         <CommandGroup heading="Pages">
-          {pages.map((p) => {
-            const Icon = icons[p];
-            return (
-              <CommandItem key={p} value={'page ' + p} onSelect={pick(() => go(p))}>
-                <Icon aria-hidden /> {p}
-              </CommandItem>
-            );
-          })}
+          {sections.flatMap((section) =>
+            section.views.map((view) => {
+              const Icon = icons[section.name];
+              const name = section.views.length > 1 ? `${section.name} › ${tabLabel[view] ?? view}` : section.name;
+              return (
+                <CommandItem key={view} value={'page ' + name + ' ' + view} onSelect={pick(() => go(view))}>
+                  <Icon aria-hidden /> {name}
+                </CommandItem>
+              );
+            }),
+          )}
         </CommandGroup>
         {programs.length > 0 && (
           <CommandGroup heading={`Programs · ${year}`}>
@@ -309,6 +302,7 @@ export function AppShell({
   yearControl,
   eyebrow,
   heading,
+  tabs,
   username,
   role,
   logout,
@@ -321,6 +315,7 @@ export function AppShell({
   yearControl: ReactNode;
   eyebrow: string;
   heading: ReactNode;
+  tabs?: ReactNode;
   username?: string;
   role?: string;
   logout?: () => void;
@@ -340,7 +335,7 @@ export function AppShell({
   }, []);
   const footer = <AccountFooter username={username} role={role} logout={logout} />;
   return (
-    <div className="min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="app-shell min-h-screen bg-background lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
       <a className="skip-link" href="#workspace-main">
         Skip to content
       </a>
@@ -382,6 +377,7 @@ export function AppShell({
           <header className="mb-6">
             <div className="eyebrow mb-1">{eyebrow}</div>
             {heading}
+            {tabs && <div className="mt-4">{tabs}</div>}
           </header>
           {children}
         </main>

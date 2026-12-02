@@ -1,47 +1,138 @@
 import { useState, useEffect } from 'react';
-import { money, Api, AuditEvent, downloadReport } from '../api';
-import { Data, Panel, CatalogSelect } from '../ui';
+import { money, Api, AuditEvent, downloadReport, type Program } from '../api';
+import { Data, Panel, CatalogSelect, programName, shortDate } from '../ui';
 
-export function AuditLog({ events }: { events: AuditEvent[] }) {
+const ACTIONS: Record<string, string> = {
+  'created purchase': 'Recorded a purchase',
+  'voided purchase': 'Voided a purchase',
+  'corrected purchase': 'Corrected a purchase',
+  'refunded purchase': 'Recorded a refund',
+  'imported purchase': 'Imported a purchase',
+  'starter_purchase_confirmed purchase': 'Confirmed a pending purchase',
+  'created funding': 'Added a funding source',
+  'receipt_confirmed funding': 'Recorded money received',
+  'award_changed funding': 'Changed an award amount',
+  'expiry_changed funding': 'Changed a deadline',
+  'restriction_changed funding': 'Changed spending rules',
+  'commitment_changed funding': 'Changed a pledge status',
+  'funds_returned funding': 'Returned money to a funder',
+  'carried_forward funding': 'Carried money into a new year',
+  'carry_permission_changed funding': 'Changed carry-forward permission',
+  'transfer_reversed funding': 'Reversed a carry-forward',
+  'created budget': 'Created a budget',
+  'adjusted budget': 'Adjusted a budget',
+  'program_created program': 'Added a program',
+  'created academic_year': 'Added an academic year',
+  'adjusted academic_year': 'Changed academic year dates',
+  'starter_applied academic_year': 'Set up the starting records',
+  'created semester': 'Added a semester',
+  'adjusted semester': 'Changed semester dates',
+  'bank_balance_recorded bank_statement': 'Recorded a bank balance',
+  'catalog_added catalog_entry': 'Added a name to the list',
+  'catalog_merged catalog_entry': 'Merged two names',
+  'account_created staff_account': 'Added a staff account',
+  'account_changed staff_account': 'Changed a staff account',
+  'password_changed staff_account': 'Changed a password',
+  'password_reset staff_account': 'Reset a password',
+};
+const humanize = (key: string) => {
+  if (key === 'cents') return 'Amount';
+  const text = key.replace(/_(cents|id|code)$/, '').replace(/_/g, ' ');
+  return text[0].toUpperCase() + text.slice(1);
+};
+/** Up to five plain facts from an event's details: amounts as dollars, dates as "Nov 23, 2026", programs by name. */
+export function auditFacts(details: unknown, programs: Program[]): string[] {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return [];
+  const facts: string[] = [];
+  for (const [key, value] of Object.entries(details as Record<string, unknown>)) {
+    if (value === null || value === '' || facts.length >= 5) continue;
+    // Record numbers, people and timestamps are already in their own columns.
+    if (['id', 'actor', 'created_at', 'recorded_at', 'updated_at'].includes(key)) continue;
+    if (typeof value === 'number' && !/cents$/.test(key)) continue;
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) continue;
+    let text: string;
+    if (Array.isArray(value)) {
+      if (!value.length || typeof value[0] === 'object') {
+        if (value.length) facts.push(`${humanize(key)}: ${value.length}`);
+        continue;
+      }
+      text = value.map((v) => (key.includes('program') ? programName(programs, String(v)) : String(v))).join(', ');
+    } else if (typeof value === 'object') continue;
+    else if (typeof value === 'number' && /cents$/.test(key)) text = money(value);
+    else if (typeof value === 'boolean') text = value ? 'Yes' : 'No';
+    else if (/program/.test(key)) text = programName(programs, String(value));
+    else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) text = shortDate(value);
+    else text = String(value);
+    facts.push(`${humanize(key)}: ${text}`);
+  }
+  return facts;
+}
+const when = (iso: string) => {
+  const d = new Date(iso);
   return (
-    <Panel title="Financial audit log">
+    d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
+    ' · ' +
+    d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+  );
+};
+export function AuditLog({ events, programs = [] }: { events: AuditEvent[]; programs?: Program[] }) {
+  const [query, setQuery] = useState('');
+  const rows = events
+    .map((e) => ({
+      e,
+      what: ACTIONS[e.action + ' ' + e.entity] ?? humanize(e.action) + ' · ' + e.entity.replace(/_/g, ' '),
+      facts: auditFacts(e.details, programs),
+    }))
+    .filter(({ e, what, facts }) =>
+      (what + ' ' + facts.join(' ') + ' ' + e.actor).toLowerCase().includes(query.toLowerCase()),
+    );
+  return (
+    <Panel title="Activity log">
       <p className="muted">
-        Latest 500 events across all academic years. Existing records made before audit tracking began may not
-        have an event.
+        Every change to the money records, newest first (latest 500). Nothing here can be edited. Records made
+        before tracking began may not appear.
       </p>
+      <div className="filters">
+        <label>
+          Search
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Action, person, supplier…" />
+        </label>
+      </div>
       <div className="tablewrap">
         <table>
           <thead>
             <tr>
-              <th>Recorded</th>
-              <th>Actor</th>
-              <th>Action</th>
+              <th>When</th>
+              <th>Who</th>
+              <th>What happened</th>
               <th>Record</th>
-              <th>Details</th>
             </tr>
           </thead>
           <tbody>
-            {events.map((e) => (
+            {rows.map(({ e, what, facts }) => (
               <tr key={e.id}>
-                <td>{new Date(e.created_at).toLocaleString()}</td>
-                <td>{e.actor}</td>
-                <td>{e.action}</td>
-                <td>
-                  {e.entity} #{e.entity_id}
+                <td className="whitespace-nowrap">
+                  <time dateTime={e.created_at}>{when(e.created_at)}</time>
                 </td>
+                <td>{e.actor}</td>
                 <td>
-                  <details>
-                    <summary>View details</summary>
-                    <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                      {JSON.stringify(e.details, null, 2)}
-                    </pre>
+                  <span className="cell-strong">{what}</span>
+                  {facts.length > 0 && <small>{facts.join(' · ')}</small>}
+                  <details className="audit-raw">
+                    <summary>Technical details</summary>
+                    <pre>{JSON.stringify(e.details, null, 2)}</pre>
                   </details>
                 </td>
+                <td className="muted">#{e.entity_id}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!events.length && <p>No audit events yet.</p>}
+        {!rows.length && (
+          <div className="empty">
+            <p>{events.length ? 'No activity matches this search.' : 'No activity recorded yet.'}</p>
+          </div>
+        )}
       </div>
     </Panel>
   );
@@ -103,16 +194,16 @@ export function Reports({ api, year, data }: { api: Api; year: string; data: Dat
           <thead>
             <tr>
               <th>Group</th>
-              <th>Cash spent</th>
-              <th>Credit used</th>
+              <th className="num">Cash spent</th>
+              <th className="num">Credit used</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.label}>
-                <td>{r.label}</td>
-                <td>{money(r.cash_cents)}</td>
-                <td>{money(r.credit_cents)}</td>
+                <td>{programName(data.programs, r.label)}</td>
+                <td className="num">{money(r.cash_cents)}</td>
+                <td className="num">{money(r.credit_cents)}</td>
               </tr>
             ))}
           </tbody>
@@ -219,6 +310,9 @@ export function Reports({ api, year, data }: { api: Api; year: string; data: Dat
           }}
         >
           {exporting ? 'Exporting…' : 'Download Excel report'}
+        </button>
+        <button type="button" className="secondary" onClick={() => window.print()}>
+          Print
         </button>
         {exportError && (
           <p role="alert" className="error">

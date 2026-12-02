@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { money, Api, downloadReport } from '../api';
-import { DEMO, Data, Save, field, Input, Panel, Form } from '../ui';
+import { DEMO, Data, Save, field, Input, Panel, Form, programName, shortDate } from '../ui';
 
 export function AcademicYears({ data, save, busy }: { data: Data; save: Save; busy: boolean }) {
   return (
@@ -114,7 +114,7 @@ export function AcademicYears({ data, save, busy }: { data: Data; save: Save; bu
       {data.periods.map((p) => (
         <Panel key={p.id} title={p.academic_year}>
           <p>
-            {p.starts_on} – {p.ends_on}
+            {shortDate(p.starts_on)} – {shortDate(p.ends_on)}
           </p>
           <table>
             <thead>
@@ -128,8 +128,8 @@ export function AcademicYears({ data, save, busy }: { data: Data; save: Save; bu
               {p.semesters.map((t) => (
                 <tr key={t.id}>
                   <td>{t.name}</td>
-                  <td>{t.starts_on}</td>
-                  <td>{t.ends_on}</td>
+                  <td>{shortDate(t.starts_on)}</td>
+                  <td>{shortDate(t.ends_on)}</td>
                 </tr>
               ))}
             </tbody>
@@ -333,14 +333,39 @@ export function ExcelImport({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const payload = { content_base64: content, sheet, mapping };
+  const fieldNames: Record<string, string> = {
+    external_id: 'Purchase ID from the workbook',
+    purchase_date: 'Purchase date',
+    supplier: 'Supplier',
+    purchase_type: 'Purchase type',
+    description: 'Description',
+    amount: 'Amount',
+    budget_id: 'Budget ID',
+  };
+  const step = !content ? 1 : !result ? 2 : !result.valid ? 3 : 4;
+  const steps = ['Choose the file', 'Match the columns', 'Check the rows', 'Import'];
   return (
     <>
       <Panel title="Import historical transactions">
-        <p>
-          Upload XLSX with one allocation per row. For split purchases, repeat the external ID and identical
-          purchase details with a different budget ID and allocation amount. Map all seven fields.
+        <ol className="steps" aria-label="Import steps">
+          {steps.map((label, i) => (
+            <li
+              key={label}
+              className={i + 1 < step ? 'done' : i + 1 === step ? 'current' : undefined}
+              aria-current={i + 1 === step ? 'step' : undefined}
+            >
+              <span>{i + 1 < step ? '✓' : i + 1}</span>
+              {label}
+            </li>
+          ))}
+        </ol>
+        <h3>1. Choose the file</h3>
+        <p className="muted">
+          An .xlsx file up to 5 MB with one budget line per row. For a purchase split across budgets, repeat its
+          ID and details on another row with the other budget ID and amount. Nothing is saved until step 4.
         </p>
         <input
+          aria-label="Workbook file"
           type="file"
           accept=".xlsx"
           onChange={async (e) => {
@@ -364,6 +389,8 @@ export function ExcelImport({
             }
           }}
         />
+        <h3>2. Match the columns</h3>
+        <p className="muted">Type the column heading your workbook uses for each field.</p>
         <label>
           Worksheet name
           <input
@@ -377,7 +404,7 @@ export function ExcelImport({
         <div className="twocol">
           {keys.map((k) => (
             <label key={k}>
-              {k}
+              {fieldNames[k]}
               <input
                 value={mapping[k]}
                 onChange={(e) => {
@@ -403,18 +430,31 @@ export function ExcelImport({
             }
           }}
         >
-          Validate and preview
+          {busy && !result ? 'Checking the rows…' : 'Check the rows'}
         </button>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
         {result && (
           <>
-            <p>{result.valid ? 'Validation passed; nothing saved.' : 'Validation failed.'}</p>
-            {result.validation_error && <p>{result.validation_error}</p>}
-            {result.errors.map((e) => (
-              <p key={e.row}>
-                Row {e.row}: {e.error}
-              </p>
-            ))}
+            <h3>3. Check the rows</h3>
+            <p role="status" className={'assign-check ' + (result.valid ? 'done' : 'over')}>
+              {result.valid
+                ? `✓ All ${result.rows.length} rows can be imported. Nothing is saved yet.`
+                : `${result.errors.length || 'Some'} ${result.errors.length === 1 ? 'row needs' : 'rows need'} fixing in the workbook before anything can be imported.`}
+            </p>
+            {result.validation_error && <p className="error">{result.validation_error}</p>}
+            {result.errors.length > 0 && (
+              <ul className="import-errors">
+                {result.errors.map((e) => (
+                  <li key={e.row}>
+                    <b>Row {e.row}:</b> {e.error}
+                  </li>
+                ))}
+              </ul>
+            )}
             <table>
               <thead>
                 <tr>
@@ -435,10 +475,11 @@ export function ExcelImport({
                 ))}
               </tbody>
             </table>
+            <h3>4. Import</h3>
             <button
               disabled={!result.valid || busy}
               onClick={async () => {
-                if (!window.confirm('Import all validated purchases?')) return;
+                if (!window.confirm(`Import ${result.rows.length} checked rows into the ledger?`)) return;
                 setBusy(true);
                 try {
                   const r = await api<{ imported: number }>('/imports/commit', 'POST', payload);
@@ -452,7 +493,7 @@ export function ExcelImport({
                 }
               }}
             >
-              Confirm import
+              {result.valid ? `Import ${result.rows.length} rows` : 'Fix the rows above first'}
             </button>
           </>
         )}
@@ -472,7 +513,7 @@ export function ExcelImport({
               <tr key={b.id}>
                 <td>{b.id}</td>
                 <td>{b.academic_year}</td>
-                <td>{b.program_code}</td>
+                <td>{programName(data.programs, b.program_code)}</td>
                 <td>{b.funding_name}</td>
               </tr>
             ))}

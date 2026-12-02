@@ -1,5 +1,6 @@
 import {FormEvent, useEffect, useState} from 'react';
 import {Api, downloadReport, money, Transaction} from './api';
+import {shortDate} from './ui';
 
 type Receipt = {
   id: number;
@@ -104,7 +105,7 @@ export function ReceiptFiles({api, transactions, pick}: {api: Api; transactions:
     }}>
       <option value="">Select a purchase</option>
       {transactions.map(row => <option key={row.id} value={row.id}>
-        #{row.id} · {row.purchase_date} · {row.supplier} · {money(row.cents)}{row.status === 'voided' ? ' · Voided' : ''}
+        #{row.id} · {shortDate(row.purchase_date)} · {row.supplier} · {money(row.cents)}{row.status === 'voided' ? ' · Voided' : ''}
       </option>)}
     </select></label>
     {purchase && receipts && <>

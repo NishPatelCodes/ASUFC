@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --skipLibCheck --outDir .test-build src/api.ts src/receipt-text.ts src/quick-fill.ts src/chart-math.ts && node -e \"for (const name of ['api','receipt-text','quick-fill','chart-math']) require('node:fs').renameSync('.test-build/'+name+'.js','.test-build/'+name+'.cjs')\" && node --test tests/*.test.cjs",
+    "test": "tsc --strict --target ES2022 --module commonjs --lib ES2022,DOM --skipLibCheck --outDir .test-build src/api.ts src/receipt-text.ts src/quick-fill.ts src/chart-math.ts src/csv.ts && node -e \"for (const name of ['api','receipt-text','quick-fill','chart-math','csv']) require('node:fs').renameSync('.test-build/'+name+'.js','.test-build/'+name+'.cjs')\" && node --test tests/*.test.cjs",
     "test:e2e": "playwright test",
     "build:pages": "tsc --noEmit && vite build --mode pages",
     "test:pages": "playwright test --config playwright.pages.config.ts"

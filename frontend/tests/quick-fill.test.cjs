@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {shortcuts, repeatable} = require('../.test-build/quick-fill.cjs');
-const {weekRows} = require('../.test-build/chart-math.cjs');
+const {weekRows, programWeeks} = require('../.test-build/chart-math.cjs');
 
 const budget = (id, year = '2026-2027') => ({id, academic_year: year});
 let next = 1;
@@ -51,4 +51,23 @@ test('demo weekly numbers match the server rules', () => {
   assert.equal(week.average_cents, 5000);
   assert.equal(week.status, 'high');
   assert.equal(weekRows({'2026-09-02': 1000}, '2026-09-01', '2026-09-03').status, 'unknown');
+});
+
+test('program weeks match the server: allowance per week until the year ends', () => {
+  const programs = [
+    {code: 'BRK', name: 'Breakfast', allocated_cents: 100000, spent_cents: 60000},
+    {code: 'EVT', name: 'Events', allocated_cents: 50000, spent_cents: 10000},
+    {code: 'OVR', name: 'Over', allocated_cents: 1000, spent_cents: 1500},
+  ];
+  const daily = {BRK: {'2026-11-16': 16000, '2026-11-24': 2000}, EVT: {'2026-11-25': 9000, '2026-11-17': 1000}};
+  const rows = Object.fromEntries(programWeeks(programs, daily, '2026-09-01', '2026-12-23', '2026-11-26').map((r) => [r.code, r]));
+  assert.equal(rows.BRK.per_week_cents, 10000);
+  assert.equal(rows.BRK.weeks_left, 4);
+  assert.equal(rows.BRK.status, 'ok');
+  assert.equal(rows.EVT.status, 'high');
+  assert.equal(rows.OVR.status, 'over');
+  const tight = programWeeks([{code: 'BRK', name: 'B', allocated_cents: 20000, spent_cents: 16000}],
+    {BRK: {'2026-11-16': 16000}}, '2026-09-01', '2026-12-23', '2026-11-26')[0];
+  assert.equal(tight.status, 'tight');
+  assert.equal(programWeeks(programs.slice(0, 1), {}, '2026-09-01', '2026-11-01', '2026-11-26')[0].note, '$400.00 left.');
 });

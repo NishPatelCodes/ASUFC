@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Transaction, cents, money } from '../api';
-import { Form, Input, Panel, Save, field } from '../ui';
+import { Transaction, cents, money, type Program } from '../api';
+import { Form, Input, Panel, Save, field, programName, shortDate } from '../ui';
 
 /** Record money returned on a purchase, such as a missing item or a delivery refund. */
 export function RefundForm({
@@ -8,7 +8,9 @@ export function RefundForm({
   save,
   busy,
   pick,
+  programs = [],
 }: {
+  programs?: Program[];
   transactions: Transaction[];
   save: Save;
   busy: boolean;
@@ -52,14 +54,14 @@ export function RefundForm({
             <option value="">Select confirmed purchase</option>
             {transactions.map((t) => (
               <option key={t.id} value={t.id}>
-                #{t.id} · {t.purchase_date} · {t.supplier} · {money(t.cents - (t.refunded_cents ?? 0))} net
+                #{t.id} · {shortDate(t.purchase_date)} · {t.supplier} · {money(t.cents - (t.refunded_cents ?? 0))} net
               </option>
             ))}
           </select>
         </label>
         {purchase?.allocations.map((a) => (
           <label key={a.budget_id}>
-            Refunded to {a.program} · {a.funding} (paid {money(a.cents)}, CAD)
+            Refunded to {programName(programs, a.program)} · {a.funding} (paid {money(a.cents)}, CAD)
             <input
               name={'refund-' + a.budget_id}
               type="number"

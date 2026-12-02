@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { cents, money, Transaction, Api } from '../api';
-import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form, CatalogLists } from '../ui';
+import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form, CatalogLists, shortDate, programName } from '../ui';
+import { PurchaseDetail, type PurchaseAction } from '../detail';
+import { csvDollars, downloadCsv } from '../csv';
 import { RefundForm } from './refunds';
 import { ReceiptFiles } from '../receipt-files';
 import type { PendingPurchase } from '../staff-setup';
@@ -51,6 +53,22 @@ export function PurchasePage({
     }
   };
   const assigned = splits.reduce((n, s) => n + safe(s.amount), 0);
+  const left = safe(total) - assigned;
+  const unchosen = splits.some((s) => !s.budget);
+  // The budget picker: grouped by program, soonest deadline first, each showing what is left.
+  const choices = data.budgets
+    .filter((b) => b.academic_year === year && (!pending || b.program_code === pending.program_code))
+    .sort(
+      (a, b) =>
+        programName(data.programs, a.program_code).localeCompare(programName(data.programs, b.program_code)) ||
+        (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999') ||
+        b.remaining - a.remaining,
+    );
+  const choiceGroups = [...new Set(choices.map((b) => b.program_code))].map((code) => ({
+    code,
+    name: programName(data.programs, code),
+    budgets: choices.filter((b) => b.program_code === code),
+  }));
   const todayKey = new Date().toLocaleDateString('en-CA');
   const lateEntry = splits.some((s) => {
     const expiry = data.budgets.find((b) => String(b.id) === s.budget)?.expiry;
@@ -169,7 +187,7 @@ export function PurchasePage({
                 <option value="">Choose a recent purchase…</option>
                 {recentPurchases.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.purchase_date} · {t.supplier} · {t.purchase_type} · {money(t.cents)}
+                    {shortDate(t.purchase_date)} · {t.supplier} · {t.purchase_type} · {money(t.cents)}
                   </option>
                 ))}
               </select>
@@ -184,7 +202,12 @@ export function PurchasePage({
         button={original ? 'Confirm linked correction' : 'Confirm and save purchase'}
         onSubmit={async (f) => {
           const amount = cents(total);
-          if (assigned !== amount) throw new Error('Split allocations must match total.');
+          if (assigned !== amount)
+            throw new Error(
+              assigned < amount
+                ? `Assign the remaining ${money(amount - assigned)} to a budget before saving.`
+                : `The budgets add up to ${money(assigned - amount)} more than the total. Lower an amount.`,
+            );
           const payload = {
             duplicate_reason: field(f, 'duplicate_reason'),
             purchase_date: field(f, 'date'),
@@ -371,15 +394,17 @@ export function PurchasePage({
               Program / funding
               <select required value={s.budget} onChange={(e) => update(s.id, 'budget', e.target.value)}>
                 <option value="">Select budget</option>
-                {data.budgets
-                  .filter(
-                    (b) => b.academic_year === year && (!pending || b.program_code === pending.program_code),
-                  )
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.program_code} · {b.funding_name} · {money(b.remaining)} left
-                    </option>
-                  ))}
+                {choiceGroups.map((group) => (
+                  <optgroup key={group.code} label={group.name}>
+                    {group.budgets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.funding_name} · {money(b.remaining)} left
+                        {b.kind === 'credit' ? ' · credit' : ''}
+                        {b.expiry ? ' · expires ' + shortDate(b.expiry) : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
               </select>
             </label>
             <label>
@@ -413,8 +438,30 @@ export function PurchasePage({
         >
           + Add allocation
         </button>
-        <p>
-          Allocated: <b>{money(assigned)}</b> · Unassigned: <b>{money(safe(total) - assigned)}</b>
+        <p
+          role="status"
+          className={
+            'assign-check ' +
+            (!safe(total) ? 'idle' : left < 0 ? 'over' : left === 0 && !unchosen ? 'done' : 'todo')
+          }
+        >
+          {!safe(total) ? (
+            'Enter the purchase total, then split it across budgets.'
+          ) : left === 0 && unchosen ? (
+            <>
+              Amounts add up. <b>Choose a budget for each line.</b>
+            </>
+          ) : left === 0 ? (
+            <>✓ All {money(assigned)} is assigned. Ready to save.</>
+          ) : left > 0 ? (
+            <>
+              Allocated {money(assigned)} · <b>{money(left)} left to assign</b>
+            </>
+          ) : (
+            <>
+              Allocated {money(assigned)} · <b>{money(-left)} too much</b>. Lower an amount.
+            </>
+          )}
         </p>
       </Form>
     </Panel>
@@ -434,7 +481,10 @@ export function TransactionsPage({
   api: Api;
 }) {
   const [pending, setPending] = useState<PendingPurchase[]>([]);
-  const [selectedId, setSelected] = useState('');
+  // Review mode walks through pending purchases one at a time. After a confirm the list reloads and
+  // the same position shows the next one.
+  const [reviewing, setReviewing] = useState(false);
+  const [index, setIndex] = useState(0);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -453,7 +503,12 @@ export function TransactionsPage({
     };
     // data changes after every save, so a confirmed purchase leaves this list.
   }, [api, version, year, data]);
-  const selected = pending.find((row) => String(row.id) === selectedId);
+  const position = Math.min(index, Math.max(0, pending.length - 1));
+  const selected = reviewing ? pending[position] : undefined;
+  const move = (step: number) => setIndex((i) => Math.max(0, Math.min(pending.length - 1, Math.min(i, pending.length - 1) + step)));
+  useEffect(() => {
+    if (reviewing && !pending.length) setReviewing(false);
+  }, [reviewing, pending.length]);
   return (
     <>
       {error && (
@@ -462,36 +517,75 @@ export function TransactionsPage({
         </p>
       )}
       {pending.length > 0 && (
-        <Panel title="Pending purchases">
-          <p>
-            {pending.length} awaiting review · {money(pending.reduce((sum, row) => sum + row.cents, 0))}{' '}
-            recorded in the source file
-          </p>
-          <label>
-            Pending purchase
-            <select
-              aria-label="Pending purchase"
-              value={selectedId}
-              onChange={(event) => setSelected(event.target.value)}
-              disabled={busy}
-            >
-              <option value="">Select a purchase to review</option>
-              {pending.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.purchase_date} · {row.supplier} · {money(row.cents)}
-                  {row.verify_charge ? ' · Verify final charge' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+        <section
+          className="panel inbox"
+          aria-label="Pending purchases"
+          onKeyDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (!reviewing || target.closest('input, select, textarea')) return;
+            if (event.key === 'ArrowRight' || event.key === 'j') move(1);
+            if (event.key === 'ArrowLeft' || event.key === 'k') move(-1);
+          }}
+        >
+          <div className="inbox-head">
+            <div>
+              <h2>Pending purchases</h2>
+              <p className="muted">
+                {pending.length} from the imported workbook · {money(pending.reduce((sum, row) => sum + row.cents, 0))}{' '}
+                not in the balances until confirmed
+              </p>
+            </div>
+            {reviewing ? (
+              <button type="button" className="secondary" onClick={() => setReviewing(false)}>
+                Stop reviewing
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setIndex(0);
+                  setReviewing(true);
+                }}
+                disabled={busy}
+              >
+                Review one at a time
+              </button>
+            )}
+          </div>
           {selected && (
-            <p>
-              Choose funding for{' '}
-              {data.programs.find((row) => row.code === selected.program_code)?.name || selected.program_code}
-              .
-            </p>
+            <div className="inbox-item">
+              <div className="inbox-count" aria-live="polite">
+                {position + 1} of {pending.length}
+              </div>
+              <div className="inbox-main">
+                <strong>{selected.supplier}</strong>
+                <span>
+                  {shortDate(selected.purchase_date)} · {programName(data.programs, selected.program_code)}
+                  {selected.purchase_type ? ' · ' + selected.purchase_type : ''}
+                </span>
+                {selected.verify_charge && <span className="badge warn">Check the final charge</span>}
+              </div>
+              <div className="inbox-amount">{money(selected.cents)}</div>
+              <div className="inbox-nav" role="group" aria-label="Move between pending purchases">
+                <button type="button" className="secondary" disabled={position === 0} onClick={() => move(-1)}>
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={position >= pending.length - 1}
+                  onClick={() => move(1)}
+                >
+                  Skip for now
+                </button>
+              </div>
+              <p className="muted inbox-hint">
+                Check the details below, choose the budget and press Confirm. The next one opens by itself. Use ← and →
+                to move.
+              </p>
+            </div>
           )}
-        </Panel>
+        </section>
       )}
       <PurchasePage
         key={selected?.id ?? 'new'}
@@ -505,7 +599,7 @@ export function TransactionsPage({
     </>
   );
 }
-type HistoryAction = 'correct' | 'void' | 'refund' | 'receipts';
+type HistoryAction = PurchaseAction;
 export function History({
   data,
   year,
@@ -528,6 +622,8 @@ export function History({
   const [correction, setCorrection] = useState('');
   const [refundPick, setRefundPick] = useState<{ id: string; n: number }>();
   const [receiptPick, setReceiptPick] = useState<{ id: string; n: number }>();
+  const [openId, setOpenId] = useState<number | null>(null);
+  const openTx = data.transactions.find((t) => t.id === openId);
   const inYear = data.transactions.filter((t) => t.allocations.some((a) => a.academic_year === year));
   const confirmed = inYear.filter((t) => t.status === 'confirmed');
   const rows = inYear.filter(
@@ -559,7 +655,7 @@ export function History({
     <>
       <Panel title="Transaction history">
         <p className="muted">
-          Use the buttons on a purchase to correct it, void it, record a refund or attach a receipt. Nothing
+          Click a supplier to open the full purchase. Use the buttons to correct, void, refund or attach a receipt. Nothing
           is deleted. Every change stays in this history with its reason.
         </p>
         <div className="filters">
@@ -587,11 +683,45 @@ export function History({
             </select>
           </label>
         </div>
+        <div className="list-actions">
+          <span className="muted">
+            {rows.length} {rows.length === 1 ? 'purchase' : 'purchases'}
+          </span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!rows.length}
+            onClick={() =>
+              downloadCsv(
+                `asufc-purchases-${year}${month ? '-' + month : ''}.csv`,
+                ['Date', 'ID', 'Supplier', 'Purchase type', 'Description', 'Status', 'Program', 'Funding', 'Kind', 'Amount (CAD)', 'Purchase total (CAD)', 'Refunded (CAD)'],
+                rows.flatMap((t) =>
+                  t.allocations.map((a) => [
+                    t.purchase_date,
+                    t.id,
+                    t.supplier,
+                    t.purchase_type,
+                    t.description,
+                    t.status === 'confirmed' ? 'Confirmed' : 'Voided',
+                    programName(data.programs, a.program),
+                    a.funding,
+                    a.kind === 'cash' ? 'Cash' : 'Credit',
+                    csvDollars(a.cents),
+                    csvDollars(t.cents),
+                    csvDollars(t.refunded_cents ?? 0),
+                  ]),
+                ),
+              )
+            }
+          >
+            Download {rows.length} as CSV
+          </button>
+        </div>
         <div className="tablewrap">
           <table>
             <thead>
               <tr>
-                <th>Date / ID</th>
+                <th>Date</th>
                 <th>Supplier</th>
                 <th>Description</th>
                 <th className="num">Total</th>
@@ -602,13 +732,20 @@ export function History({
             </thead>
             <tbody>
               {rows.map((t) => (
-                <tr key={t.id}>
+                <tr key={t.id} className="row-open">
                   <td>
-                    {t.purchase_date}
+                    <time dateTime={t.purchase_date}>{shortDate(t.purchase_date)}</time>
                     <small>#{t.id}</small>
                   </td>
                   <td>
-                    <span className="cell-strong">{t.supplier}</span>
+                    <button
+                      type="button"
+                      className="link-button cell-strong"
+                      aria-label={`Open purchase #${t.id} from ${t.supplier}`}
+                      onClick={() => setOpenId(t.id)}
+                    >
+                      {t.supplier}
+                    </button>
                     <small>{t.purchase_type}</small>
                   </td>
                   <td className="muted">{t.description}</td>
@@ -627,7 +764,7 @@ export function History({
                     </span>
                     {t.refunds?.map((r) => (
                       <small key={r.id}>
-                        Refund {r.refund_date} · {money(r.cents)} · {r.reason}
+                        Refund {shortDate(r.refund_date)} · {money(r.cents)} · {r.reason}
                       </small>
                     ))}
                     {t.late_entry_reason && <small>Late entry: {t.late_entry_reason}</small>}
@@ -638,7 +775,7 @@ export function History({
                   <td>
                     {t.allocations.map((a) => (
                       <small key={a.budget_id}>
-                        {a.program} · {a.funding} ({a.kind}) · {money(a.cents)}
+                        {programName(data.programs, a.program)} · {a.funding} · {money(a.cents)}
                       </small>
                     ))}
                   </td>
@@ -670,9 +807,42 @@ export function History({
               ))}
             </tbody>
           </table>
-          {!rows.length && <p>No matching transactions.</p>}
+          {!rows.length && (
+            <div className="empty">
+              {inYear.length ? (
+                <>
+                  <p>No purchases match these filters.</p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setMonth('');
+                      setProgram('');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                <p>No purchases recorded for this year yet.</p>
+              )}
+            </div>
+          )}
         </div>
       </Panel>
+      {openTx && (
+        <PurchaseDetail
+          tx={openTx}
+          data={data}
+          onClose={() => setOpenId(null)}
+          onOpen={(id) => setOpenId(id)}
+          onAction={(action) => {
+            setOpenId(null);
+            act(action, openTx.id);
+          }}
+        />
+      )}
       <div id="history-correct" className="anchor">
         <Panel title="Correct a transaction">
           <label>
@@ -740,7 +910,7 @@ export function History({
       </div>
       {!DEMO && (
         <div id="history-refund" className="anchor">
-          <RefundForm busy={busy} save={save} transactions={confirmed} pick={refundPick} />
+          <RefundForm busy={busy} save={save} transactions={confirmed} pick={refundPick} programs={data.programs} />
         </div>
       )}
       {!DEMO && (

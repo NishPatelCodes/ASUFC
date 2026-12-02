@@ -258,3 +258,57 @@ tbody td:first-child{white-space:nowrap}
 .row-actions{display:flex;flex-wrap:wrap;gap:6px;max-width:240px}
 .row-actions button{min-height:0;padding:4px 10px;font-size:12.5px;border-radius:7px;line-height:18px}
 .row-actions{flex-wrap:nowrap;max-width:none}.row-actions button{white-space:nowrap}
+/* Rows that open a detail panel */
+.link-button{all:unset;cursor:pointer;color:inherit;border-radius:4px}
+.link-button:hover{color:var(--cash,#4a3aff);text-decoration:underline;text-underline-offset:3px}
+.link-button:focus-visible{outline:2px solid #4a3aff;outline-offset:2px}
+tr.row-open:hover td{background:#f5f5fb}
+.badge.kind-cash{background:#eeecff;color:#3b2ed6}
+.badge.kind-credit{background:#e6f6f4;color:#0b766d}
+/* Friendly empty states */
+.empty{display:grid;justify-items:start;gap:8px;padding:20px 4px;color:#6e6e73;font-size:14px}
+.empty p{margin:0}
+/* Live "allocated / left to assign" check under the purchase splits */
+.assign-check{margin:4px 0 0;padding:10px 12px;border-radius:10px;font-size:14px;background:#f5f5f7;color:#3a3a3c}
+.assign-check.todo{background:#fff7e6;color:#8a5300}
+.assign-check.over{background:#fdecec;color:#a4161a}
+.assign-check.done{background:#e7f8ee;color:#16794a;font-weight:500}
+/* Pending purchases inbox */
+.inbox{border-left:3px solid #f5a524}
+.inbox-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.inbox-head h2{margin:0}
+.inbox-head p{margin:2px 0 0}
+.inbox-item{display:grid;grid-template-columns:auto 1fr auto;gap:4px 16px;align-items:center;margin-top:12px;padding:14px 16px;border-radius:12px;background:#fafafc;border:1px solid #ececf1}
+.inbox-count{font-size:12px;font-weight:600;color:#86868b;text-transform:uppercase;letter-spacing:.04em}
+.inbox-main{display:grid;gap:2px;font-size:14px}
+.inbox-main strong{font-size:16px}
+.inbox-main span{color:#6e6e73}
+.inbox-main .badge{justify-self:start;margin-top:4px}
+.inbox-amount{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.inbox-nav{grid-column:1/-1;display:flex;gap:8px;margin-top:8px}
+.inbox-hint{grid-column:1/-1;margin:2px 0 0;font-size:13px}
+.badge.warn{background:#fff4e0;color:#8a5300}
+/* Numbered steps (Excel import) */
+.steps{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0 0 8px;padding:0;font-size:13px;color:#86868b}
+.steps li{display:flex;align-items:center;gap:8px}
+.steps li span{display:grid;place-items:center;width:22px;height:22px;border-radius:999px;background:#f0f0f4;font-size:12px;font-weight:600}
+.steps li.current{color:#1d1d1f;font-weight:600}
+.steps li.current span{background:#4a3aff;color:#fff}
+.steps li.done span{background:#e7f8ee;color:#16794a}
+.import-errors{margin:0;padding-left:18px;font-size:14px;color:#a4161a;display:grid;gap:4px}
+.audit-raw{margin-top:4px}
+.audit-raw summary{font-size:12px;color:#86868b;cursor:pointer}
+.audit-raw pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#fafafc;padding:8px;border-radius:8px}
+/* Print: just the report content, no app chrome or controls */
+@media print{
+  @page{margin:14mm}
+  body{background:#fff}
+  aside,.sticky,.demo-banner,.toast,[role="tablist"],.filters,button,.fold:not([open]),.audit-raw{display:none!important}
+  .app-shell{display:block!important}
+  #workspace-main{max-width:none;padding:0}
+  .panel,section.panel{box-shadow:none!important;border:1px solid #ddd;break-inside:avoid}
+  .metric{box-shadow:none!important}
+  table{font-size:11px}
+  tr{break-inside:avoid}
+}
+.list-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 8px}

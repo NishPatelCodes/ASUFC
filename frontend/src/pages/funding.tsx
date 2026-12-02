@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { cents, money, Program, Funding, FundingEligibility, Api, FundingReceipt } from '../api';
-import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form, Fold } from '../ui';
+import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form, Fold, shortDate } from '../ui';
+import { FundingDetail, expiryBadge } from '../detail';
+import { Badge } from '../components/ui/badge';
+import type { Go } from '../shell';
 
 export const carryLabel = (funding: Funding) =>
   funding.carry_eligible ? 'Allowed' : funding.carry_prohibited ? 'Prohibited' : 'To confirm';
@@ -13,7 +16,7 @@ export function CarryOptions() {
     </>
   );
 }
-export function FundingTable({ rows }: { rows: Funding[] }) {
+export function FundingTable({ rows, onOpen }: { rows: Funding[]; onOpen?: (f: Funding) => void }) {
   return (
     <div className="tablewrap">
       <table>
@@ -21,42 +24,59 @@ export function FundingTable({ rows }: { rows: Funding[] }) {
           <tr>
             <th scope="col">Source</th>
             <th scope="col">Type</th>
-            <th scope="col">Received</th>
-            <th scope="col">Carried in</th>
-            <th scope="col">Carried out</th>
-            <th scope="col">Expected outstanding</th>
-            <th scope="col">Remaining</th>
-            <th scope="col">Unallocated</th>
+            <th scope="col" className="num">Received</th>
+            <th scope="col" className="num">Carried in</th>
+            <th scope="col" className="num">Carried out</th>
+            <th scope="col" className="num">Still expected</th>
+            <th scope="col" className="num">Left to spend</th>
+            <th scope="col" className="num">Not budgeted</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((f) => (
-            <tr key={f.id}>
+            <tr key={f.id} className={onOpen ? 'row-open' : undefined}>
               <td>
-                {f.name}
-                <small>{fundingRuleSummary(f)}</small>
-                {f.expiry && (
-                  <small>
-                    Expires <time dateTime={f.expiry}>{f.expiry}</time>
-                  </small>
+                {onOpen ? (
+                  <button type="button" className="link-button cell-strong" onClick={() => onOpen(f)}>
+                    {f.name}
+                  </button>
+                ) : (
+                  <span className="cell-strong">{f.name}</span>
                 )}
+                <small>{fundingRuleSummary(f)}</small>
+                {f.expiry && (() => {
+                  const [variant, text] = expiryBadge(f.expiry)!;
+                  return variant === 'muted' ? (
+                    <small>
+                      Expires <time dateTime={f.expiry}>{shortDate(f.expiry)}</time>
+                    </small>
+                  ) : (
+                    <Badge variant={variant} className="mt-1">
+                      {text}
+                    </Badge>
+                  );
+                })()}
                 {f.commitment === 'unconfirmed' && <small className="warning">Unconfirmed pledge</small>}
                 {!!f.returned_cents && <small>Returned to funder {money(f.returned_cents)}</small>}
                 {!DEMO && <small>Carry-forward · {carryLabel(f)}</small>}
                 {!DEMO && f.notes && <small>{f.notes}</small>}
               </td>
-              <td>{f.kind}</td>
-              <td>{money(f.received_cents)}</td>
-              <td>{money(f.carried_in_cents)}</td>
-              <td>{money(f.carried_out_cents)}</td>
-              <td>{money(f.expected_cents - f.received_cents)}</td>
-              <td>{money(f.remaining_cents)}</td>
-              <td>{money(f.unallocated_cents)}</td>
+              <td>
+                <span className={'badge ' + (f.kind === 'cash' ? 'kind-cash' : 'kind-credit')}>
+                  {f.kind === 'cash' ? 'Cash' : 'Credit'}
+                </span>
+              </td>
+              <td className="num">{money(f.received_cents)}</td>
+              <td className="num">{money(f.carried_in_cents)}</td>
+              <td className="num">{money(f.carried_out_cents)}</td>
+              <td className="num">{money(f.expected_cents - f.received_cents)}</td>
+              <td className="num cell-strong">{money(f.remaining_cents)}</td>
+              <td className="num">{money(f.unallocated_cents)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      {!rows.length && <p>No funding recorded.</p>}
+      {!rows.length && <p className="empty">No funding recorded for this year yet. Add a grant or donation below.</p>}
     </div>
   );
 }
@@ -66,19 +86,35 @@ export function FundingPage({
   save,
   busy,
   api,
+  go,
 }: {
   data: Data;
   year: string;
   save: Save;
   busy: boolean;
   api: Api;
+  go?: Go;
 }) {
   const rows = data.funding.filter((f) => f.academic_year === year);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const open = rows.find((f) => f.id === openId);
   return (
     <>
       <Panel title="Funding records">
-        <FundingTable rows={rows} />
+        <p className="muted">Select a funding source to see its rules, budgets, purchases and receipts.</p>
+        <FundingTable rows={rows} onOpen={(f) => setOpenId(f.id)} />
       </Panel>
+      {open && (
+        <FundingDetail
+          funding={open}
+          data={data}
+          api={api}
+          save={save}
+          busy={busy}
+          go={go && ((page, filter) => (setOpenId(null), go(page, filter)))}
+          onClose={() => setOpenId(null)}
+        />
+      )}
       <div className="twocol">
         <Panel title="Add funding">
           <Form

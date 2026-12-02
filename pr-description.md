@@ -34,5 +34,7 @@ The staff tracker exposed several gaps between how the Food Cupboard records mon
 - Should supplier names be a closed list rather than suggestions?
 - Should purchases above some amount need approval from another account?
 - What was the bank balance held before this ledger (enter it as an opening cash source)?
+- Is "what is left divided by the weeks left" the right weekly allowance for programs, or should some weeks (exams, holidays) count less?
+- Should the "Spending too fast" warning on a program also appear under "Needs attention" on Home?
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

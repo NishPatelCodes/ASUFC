@@ -11,7 +11,7 @@ import type {
   Dashboard,
   OverviewCharts,
 } from './api';
-import { expiryRows, paceRows, runway, weekRows } from './chart-math';
+import { expiryRows, paceRows, programWeeks, runway, weekRows } from './chart-math';
 type PurchaseInput = {
   purchase_date: string;
   supplier: string;
@@ -187,12 +187,29 @@ export function makeDemoApi(): Api {
     const fs = fundRows().filter((f) => f.academic_year === y);
     const bs = budgetRows().filter((b) => b.academic_year === y);
     const daily: Record<'cash' | 'credit', Record<string, number>> = { cash: {}, credit: {} };
+    const byProgram: Record<string, Record<string, number>> = {};
     for (const t of active())
       for (const a of t.allocations)
         if (a.academic_year === y) {
           const kind = a.kind as 'cash' | 'credit';
           daily[kind][t.purchase_date] = (daily[kind][t.purchase_date] ?? 0) + a.cents;
+          if (a.cents > 0) {
+            const own = (byProgram[a.program] ??= {});
+            own[t.purchase_date] = (own[t.purchase_date] ?? 0) + a.cents;
+          }
         }
+    const programTotals = programs
+      .filter((row) => bs.some((b) => b.program_code === row.code))
+      .map((row) => {
+        const own = bs.filter((b) => b.program_code === row.code);
+        return {
+          code: row.code,
+          name: row.name,
+          allocated_cents: own.reduce((sum, b) => sum + b.cents, 0),
+          spent_cents: own.reduce((sum, b) => sum + b.cents - b.remaining, 0),
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
     return {
       year: y,
       today: now,
@@ -221,22 +238,8 @@ export function makeDemoApi(): Api {
         })),
         now,
       ),
-      pace: paceRows(
-        programs
-          .filter((row) => bs.some((b) => b.program_code === row.code))
-          .map((row) => {
-            const own = bs.filter((b) => b.program_code === row.code);
-            return {
-              code: row.code,
-              name: row.name,
-              allocated_cents: own.reduce((sum, b) => sum + b.cents, 0),
-              spent_cents: own.reduce((sum, b) => sum + b.cents - b.remaining, 0),
-            };
-          }),
-        start,
-        end,
-        now,
-      ),
+      pace: paceRows(programTotals, start, end, now),
+      programs: programWeeks(programTotals, byProgram, start, end, now),
       week: weekRows(
         Object.fromEntries(
           [...new Set([...Object.keys(daily.cash), ...Object.keys(daily.credit)])].map((day) => [

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Api, BankStatement, Session, StaffAccount, cents, money } from '../api';
-import { Form, Input, Panel, field } from '../ui';
+import { Form, Input, Panel, field, shortDate } from '../ui';
 
 /** Signed-dollar input: bank balances can be overdrawn. */
 function signedCents(value: string) {
@@ -271,8 +271,8 @@ export function BankBalanceCheck({ api }: { api: Api }) {
         <div className="bank-check">
           <p className={latest.difference_cents === 0 ? 'success' : 'warning'}>
             {latest.difference_cents === 0
-              ? `The ${latest.statement_date} balance matches the ledger.`
-              : `The bank shows ${money(Math.abs(latest.difference_cents))} ${latest.difference_cents > 0 ? 'more' : 'less'} than the ledger on ${latest.statement_date}.`}
+              ? `The ${shortDate(latest.statement_date)} balance matches the ledger.`
+              : `The bank shows ${money(Math.abs(latest.difference_cents))} ${latest.difference_cents > 0 ? 'more' : 'less'} than the ledger on ${shortDate(latest.statement_date)}.`}
           </p>
           {latest.difference_cents !== 0 && (
             <ul>
@@ -311,7 +311,7 @@ export function BankBalanceCheck({ api }: { api: Api }) {
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td>
-                    {row.statement_date}
+                    {shortDate(row.statement_date)}
                     {row.note && <small>{row.note}</small>}
                   </td>
                   <td>{money(row.cents)}</td>

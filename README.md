@@ -37,7 +37,7 @@ STAFF_USER and STAFF_PASSWORD create the first administrator account (password m
 
 ## Funding rules
 
-Under Funding & grants, choose eligible programs and enter supplier and purchase type names, one per line. A blank list allows any value in that category. A purchase needs to satisfy every configured category. Edit a source's rules or expiry with a reason. Existing spending and carry-forward transfers can prevent an edit. Keep item-level requirements in the grant notes for staff review.
+Under Funding, choose eligible programs and enter supplier and purchase type names, one per line. A blank list allows any value in that category. A purchase needs to satisfy every configured category. Edit a source's rules or expiry with a reason. Existing spending and carry-forward transfers can prevent an edit. Keep item-level requirements in the grant notes for staff review.
 
 ## HTTPS deployment candidate
 Use Docker Compose 2.24.4+ on an authorized host, configure ASUFC_DOMAIN to its actual DNS hostname, set unique secrets, and run `docker compose -f docker-compose.yml -f docker-compose.production.yml up --build -d`. The Caddy gateway serves the built frontend and same-origin API, obtains certificates when DNS and ports are configured, and enables secure cookies and security headers. Do not expose the local development configuration. Deployment must be validated with the actual domain and institutional approval; this is not a live deployment.

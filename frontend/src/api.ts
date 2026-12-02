@@ -83,13 +83,18 @@ export type Dashboard = {
 export type Api = <T>(path: string, method?: string, body?: unknown, format?: 'blob') => Promise<T>;
 export function makeApi(): Api {
   return async <T>(path: string, method = 'GET', body?: unknown, format?: 'blob'): Promise<T> => {
-    const response = await fetch('/api' + path, {
-      method,
-      headers: { 'X-ASUFC-Request': '1', 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: 'no-store',
-      credentials: 'same-origin',
-    });
+    let response: Response;
+    try {
+      response = await fetch('/api' + path, {
+        method,
+        headers: { 'X-ASUFC-Request': '1', 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
+    } catch {
+      throw new Error("Can't reach the finance server. Check the connection and try again.");
+    }
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       throw new Error(
@@ -97,7 +102,9 @@ export function makeApi(): Api {
           ? error.detail
           : response.status === 401
             ? 'Staff session expired or invalid credentials'
-            : 'Request failed (' + response.status + ')',
+            : response.status >= 500
+              ? 'The server could not finish this (error ' + response.status + '). Try again in a moment.'
+              : 'Request failed (' + response.status + ')',
       );
     }
     return (format === 'blob' ? response.blob() : response.json()) as Promise<T>;
@@ -245,6 +252,19 @@ export type OverviewCharts = {
   expiry: ExpiryRow[];
   pace: PaceRow[];
   week: WeekSummary;
+  programs?: ProgramWeek[];
+};
+export type ProgramWeek = {
+  code: string;
+  name: string;
+  spent_cents: number;
+  average_cents: number | null;
+  weeks: { from: string; spent_cents: number }[];
+  remaining_cents: number;
+  weeks_left: number | null;
+  per_week_cents: number | null;
+  status: 'ok' | 'high' | 'tight' | 'over';
+  note: string;
 };
 export type WeekSummary = {
   from: string;

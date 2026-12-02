@@ -1,5 +1,5 @@
 import { money, Funding, Api } from '../api';
-import { Data, Panel, BalanceMetrics } from '../ui';
+import { Data, Panel, BalanceMetrics, shortDate } from '../ui';
 import { FundingTable } from './funding';
 import { ExpiryTimeline, ProgramPace, RunwayChart, useOverviewCharts } from '../charts';
 import { attentionItems, NeedsAttention, WeekCard } from '../home';
@@ -90,7 +90,7 @@ export function Overview({
                 <tbody>
                   {recent.map((purchase) => (
                     <tr key={purchase.id}>
-                      <td className="whitespace-nowrap">{purchase.purchase_date}</td>
+                      <td className="whitespace-nowrap">{shortDate(purchase.purchase_date)}</td>
                       <td className="cell-strong">{purchase.supplier}</td>
                       <td className="num">
                         {money(purchase.cents)}

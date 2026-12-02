@@ -21,7 +21,9 @@ import { desktop, DesktopBackup } from './desktop-backup';
 import { FinancialInsights } from './financial-insights';
 import { FinanceAssistant } from './assistant';
 import { StaffSetup } from './staff-setup';
-import { DEMO, Data, Save, Page, pages, field, Input, Panel } from './ui';
+import { DEMO, Data, Save, Page, field, Input, sectionOf, tabLabel } from './ui';
+import { Tabs } from './components/ui/tabs';
+import { CatalogManager } from './pages/catalog';
 import { Overview } from './pages/overview';
 import { FundingPage } from './pages/funding';
 import { BudgetsPage } from './pages/budgets';
@@ -97,7 +99,7 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
     setMessage('');
     try {
       await api(path, method, body);
-      setMessage('Record saved successfully.');
+      setMessage(savedMessage(path, method));
       setVersion((v) => v + 1);
     } finally {
       setBusy(false);
@@ -133,6 +135,8 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
         ))}
     </select>
   );
+  const section = sectionOf(page);
+  const pendingCount = data?.dashboard.pending?.count ?? 0;
   return (
     <AppShell
       page={page}
@@ -143,8 +147,30 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
       eyebrow={eyebrow}
       heading={
         <h1 ref={heading} tabIndex={-1} className="outline-none">
-          {page}
+          {section.name}
         </h1>
+      }
+      tabs={
+        section.views.length > 1 ? (
+          <Tabs
+            label={section.name}
+            value={page}
+            onChange={(view) => openPage(view)}
+            items={section.views.map((view) => ({
+              value: view,
+              label: (
+                <>
+                  {tabLabel[view] ?? view}
+                  {view === 'Transactions' && pendingCount > 0 && (
+                    <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900">
+                      {pendingCount}
+                    </span>
+                  )}
+                </>
+              ),
+            }))}
+          />
+        ) : undefined
       }
       username={session?.username ?? (DEMO ? 'demo' : undefined)}
       role={session?.role}
@@ -152,9 +178,8 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
     >
         {DEMO && (
           <div className="demo-banner" role="note">
-            <strong>Public demonstration — fictional data only.</strong> Changes stay in this tab and reset on
-            reload. Server-only operations (Excel import/export, grant transfers, restriction edits, password
-            changes and period edits) are unavailable. Never enter real records.
+            <strong>Public demonstration — fictional data only.</strong> Changes reset when you reload. Some
+            server-only tools are hidden.
           </div>
         )}
         {message && (
@@ -179,9 +204,9 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
         ) : page === 'Overview' ? (
           <Overview data={data} year={year} openPage={openPage} api={api} />
         ) : page === 'Funding & grants' ? (
-          <FundingPage data={data} year={year} save={save} busy={busy} api={api} />
+          <FundingPage data={data} year={year} save={save} busy={busy} api={api} go={openPage} />
         ) : page === 'Programs & budgets' ? (
-          <BudgetsPage data={data} year={year} save={save} busy={busy} />
+          <BudgetsPage data={data} year={year} save={save} busy={busy} api={api} go={openPage} />
         ) : page === 'Transactions' ? (
           <TransactionsPage key={year} data={data} year={year} save={save} busy={busy} api={api} />
         ) : page === 'History' ? (
@@ -195,7 +220,7 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
             initial={historyFilter.filter}
           />
         ) : page === 'Audit log' ? (
-          <AuditLog events={data.audit} />
+          <AuditLog events={data.audit} programs={data.programs} />
         ) : page === 'Reports' ? (
           <Reports key={year} data={data} year={year} api={api} />
         ) : page === 'Financial insights' ? (
@@ -206,9 +231,19 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
           <AcademicYears data={data} save={save} busy={busy} />
         ) : page === 'Reconciliation' ? (
           <>
-            {!DEMO && <BankBalanceCheck api={api} />}
             <Reconciliation api={api} year={year} />
+            {!DEMO && (
+              <details className="fold">
+                <summary>
+                  Optional: compare with a bank balance
+                  <small>Only needed if you want to check the ledger against a bank statement.</small>
+                </summary>
+                <BankBalanceCheck api={api} />
+              </details>
+            )}
           </>
+        ) : page === 'Names' ? (
+          <CatalogManager catalog={data.catalog} save={save} busy={busy} />
         ) : page === 'Account' ? (
           desktop ? (
             <DesktopBackup api={api} />
@@ -238,6 +273,25 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
         )}
     </AppShell>
   );
+}
+/** A short confirmation that says what was saved. */
+function savedMessage(path: string, method: string) {
+  const rules: [RegExp, string][] = [
+    [/\/void$/, 'Purchase voided. It stays in the history with its reason.'],
+    [/\/correct$/, 'Correction saved. The original stays in the history.'],
+    [/\/refunds$/, 'Refund recorded.'],
+    [/^\/purchase-intake\/.+\/confirm$/, 'Pending purchase confirmed.'],
+    [/^\/transactions$/, 'Purchase saved.'],
+    [/^\/funding-transfers/, 'Transfer saved.'],
+    [/^\/funding\/.+\/received$/, 'Money received is recorded.'],
+    [/^\/funding/, method === 'POST' && /^\/funding$/.test(path) ? 'Funding source added.' : 'Funding source updated.'],
+    [/^\/budgets/, 'Budget saved.'],
+    [/^\/programs/, 'Program added.'],
+    [/^\/academic-years/, 'Academic year saved.'],
+    [/^\/catalog\/.+\/merge$/, 'Names merged.'],
+    [/^\/catalog/, 'Name list updated.'],
+  ];
+  return rules.find(([rule]) => rule.test(path))?.[1] ?? 'Saved.';
 }
 function WebApp() {
   const api = useMemo(() => (DEMO ? makeDemoApi() : makeApi()), []);

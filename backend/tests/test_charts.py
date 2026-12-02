@@ -8,7 +8,7 @@ from datetime import date
 
 import pytest
 
-from app.charts import expiry_rows, pace_rows, runway, week_rows
+from app.charts import expiry_rows, pace_rows, program_weeks, runway, week_rows
 
 START, END = date(2026, 9, 1), date(2027, 8, 31)
 
@@ -91,6 +91,29 @@ def test_week_skips_weeks_before_the_year_starts():
     early = week_rows({date(2026, 9, 9): 2_000}, START, date(2026, 9, 17))
     assert [w["from"] for w in early["weeks"]] == ["2026-08-31", "2026-09-07"]
     assert early["average_cents"] == 1_000 and early["status"] == "usual"
+
+
+def test_program_weeks_show_allowance_until_the_year_ends():
+    now, end = date(2026, 11, 26), date(2026, 12, 23)  # 28 days left: 4 weeks
+    programs = [
+        {"program_code": "BRK", "name": "Breakfast", "allocated_cents": 100_000, "spent_cents": 60_000},
+        {"program_code": "EVT", "name": "Events", "allocated_cents": 50_000, "spent_cents": 10_000},
+        {"program_code": "OVR", "name": "Over", "allocated_cents": 1_000, "spent_cents": 1_500},
+    ]
+    daily = {"BRK": {date(2026, 11, 16): 16_000, date(2026, 11, 24): 2_000},
+             "EVT": {date(2026, 11, 25): 9_000, date(2026, 11, 17): 1_000}}
+    rows = {r["code"]: r for r in program_weeks(programs, daily, START, end, now)}
+    brk = rows["BRK"]
+    assert brk["remaining_cents"] == 40_000 and brk["weeks_left"] == 4 and brk["per_week_cents"] == 10_000
+    assert brk["spent_cents"] == 2_000 and brk["average_cents"] == 2_000 and brk["status"] == "ok"
+    evt = rows["EVT"]
+    assert evt["average_cents"] == 125 and evt["status"] == "high" and "$90.00" in evt["note"]
+    assert rows["OVR"]["status"] == "over" and rows["OVR"]["per_week_cents"] == 0
+    tight = program_weeks([{"program_code": "BRK", "name": "B", "allocated_cents": 20_000, "spent_cents": 16_000}],
+                          {"BRK": {date(2026, 11, 16): 16_000}}, START, end, now)[0]
+    assert tight["per_week_cents"] == 1_000 and tight["status"] == "tight"
+    ended = program_weeks(programs[:1], {}, START, date(2026, 11, 1), now)[0]
+    assert ended["weeks_left"] is None and ended["per_week_cents"] is None and ended["note"] == "$400.00 left."
 
 
 USER = os.environ.get("STAFF_USER", "teststaff")

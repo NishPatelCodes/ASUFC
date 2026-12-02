@@ -61,12 +61,13 @@ test('public build loads and simulates financial workflows without API traffic',
  await page.getByLabel('Program / funding').selectOption('1');
  await page.getByLabel('Amount (CAD)',{exact:true}).fill('100');
  await page.getByRole('button',{name:'Confirm and save purchase'}).click();
- await expect(page.getByText('Record saved successfully.')).toBeVisible();
- await page.getByRole('button',{name:'Overview',exact:true}).click();
+ await expect(page.getByText('Purchase saved.')).toBeVisible();
+ await page.getByRole('button',{name:'Home',exact:true}).click();
  await expect(page.locator('.metric').filter({hasText:'Cash remaining'})).toContainText('12,650.00');
  await page.getByRole('button',{name:'Reports',exact:true}).click();
  await expect(page.locator('.metric').filter({hasText:'Cash spent'})).toContainText('350.00');
- await page.getByRole('button',{name:'History',exact:true}).click();
+ await page.getByRole('button',{name:'Purchases',exact:true}).click();
+ await page.getByRole('tab',{name:'History'}).click();
  const option=page.getByLabel('Purchase to void').locator('option').filter({hasText:'Demo test shop'});
  await page.getByLabel('Purchase to void').selectOption(await option.getAttribute('value')||'');
  await page.getByLabel('Reason for voiding').fill('Demo test');page.once('dialog',d=>d.accept());

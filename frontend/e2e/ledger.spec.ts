@@ -26,7 +26,7 @@ test('refund, bank balance check, shared names and staff accounts', async ({ pag
   expect(created.status()).toBe(201);
   await page.reload();
 
-  await page.getByRole('button', { name: 'Transactions', exact: true }).click();
+  await page.getByRole('button', { name: 'Purchases', exact: true }).click();
   await page.getByLabel('Purchase date').fill('2026-10-27');
   await page.getByLabel('Supplier', { exact: true }).fill(shop);
   await page.getByLabel('Purchase type', { exact: true }).fill('Event food');
@@ -35,9 +35,9 @@ test('refund, bank balance check, shared names and staff accounts', async ({ pag
   await page.getByLabel('Program / funding').selectOption((await option.getAttribute('value')) || '');
   await page.getByLabel('Amount (CAD)').fill('72.58');
   await page.getByRole('button', { name: 'Confirm and save purchase' }).click();
-  await expect(page.getByText('Record saved successfully.')).toBeVisible();
+  await expect(page.getByText('Purchase saved.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
   const refund = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Record a refund' }) });
   const choose = refund.locator('select').first();
   const purchase = choose.locator('option').filter({ hasText: shop });
@@ -48,17 +48,20 @@ test('refund, bank balance check, shared names and staff accounts', async ({ pag
   await refund.getByRole('button', { name: 'Save refund' }).click();
   await expect(page.getByRole('row').filter({ hasText: shop })).toContainText('net $52.54');
 
-  await page.getByRole('button', { name: 'Programs & budgets', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Names' }).click();
   await expect(page.locator('.catalog-list').first()).toContainText(shop);
 
-  await page.getByRole('button', { name: 'Reconciliation', exact: true }).click();
+  await page.getByRole('button', { name: 'Reconcile', exact: true }).click();
+  await page.getByText('Optional: compare with a bank balance').click();
   const bank = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Bank balance check' }) });
   await bank.getByLabel('Statement date').fill('2026-10-31');
   await bank.getByLabel('Bank balance (CAD)').fill('400');
   await bank.getByRole('button', { name: 'Record bank balance' }).click();
-  await expect(bank.getByRole('row').filter({ hasText: '2026-10-31' })).toBeVisible();
+  await expect(bank.getByRole('row').filter({ hasText: 'Oct 31, 2026' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Account' }).click();
   const add = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Add a staff account' }) });
   await add.getByLabel('Username').fill('browser.volunteer.' + run);
   await add.getByLabel(/Temporary password/).fill('fictional-browser-password');
