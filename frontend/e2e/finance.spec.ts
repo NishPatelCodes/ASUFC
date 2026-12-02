@@ -17,6 +17,7 @@ test('create funding and budget, spend, report, reconcile and void',async({page,
  await grant.getByLabel('Eligible purchase types (one per line)').fill('Groceries\nSupplies');
  await grant.getByRole('button',{name:'Save funding'}).click();
  await expect(page.getByText('Record saved successfully.')).toBeVisible();
+ await page.getByText('Change an existing funding source').click();
  const spendingRules = page.locator('section').filter({has: page.getByRole('heading', {name: 'Edit spending rules'})});
  await spendingRules.getByLabel('Funding source').selectOption({label: 'Browser fictional grant'});
  await expect(spendingRules.getByRole('checkbox', {name: 'General Restocks'})).toBeChecked();
@@ -95,7 +96,7 @@ test('create funding and budget, spend, report, reconcile and void',async({page,
  await page.getByLabel('Reason for voiding').fill('Browser regression');
  page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Confirm void'}).click();
- await expect(page.getByRole('row').filter({hasText:'Browser fictional shop'})).toContainText('voided');
+ await expect(page.getByRole('row').filter({hasText:'Browser fictional shop'})).toContainText(/voided/i);
  await page.getByRole('button',{name:'Overview',exact:true}).click();
  await expect(page.locator('.metric').filter({hasText:'Cash remaining'})).toContainText('1,000.00');
  await expect(page.getByText('No confirmed purchases for this year.')).toBeVisible();

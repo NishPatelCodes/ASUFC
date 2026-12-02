@@ -1,0 +1,104 @@
+/* Design foundation: Tailwind with shadcn-style tokens.
+   The older page styles live in the `legacy` layer. They beat Tailwind's reset but lose to utilities,
+   so new components can be styled with utility classes while existing pages keep working. */
+@layer theme, base, legacy, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './style.css' layer(legacy);
+
+@theme inline {
+  /* Apple's San Francisco on Apple devices, Inter elsewhere (staff build), then the system font. */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-sidebar: var(--sidebar);
+  --color-brand: var(--brand);
+  --color-cash: var(--cash);
+  --color-credit: var(--credit);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #f7f7f9;
+  --foreground: #1d1d1f;
+  --card: #ffffff;
+  --muted: #f4f4f5;
+  --muted-foreground: #6e6e73;
+  --accent: #f4f4f5;
+  --primary: #1d1d1f;
+  --primary-foreground: #fafafa;
+  --border: #e4e4e7;
+  /* Form borders keep 3:1 contrast with white so fields stay visible. */
+  --input: #8e8e96;
+  --ring: #71717a;
+  --destructive: #b42318;
+  --success: #15803d;
+  --warning: #b45309;
+  --sidebar: #ffffff;
+  /* Taken from the Food Cupboard logo; used sparingly for the brand mark only. */
+  --brand: #1a5014;
+  --cash: #4a3aff;
+  --credit: #0d9488;
+}
+
+/* Apple-style text levels. Secondary and tertiary greys keep readable contrast on white
+   (secondary 5:1, tertiary 3.6:1 for larger or non-essential text only). */
+:root {
+  --label: #1d1d1f;
+  --label-secondary: #6e6e73;
+  --label-tertiary: #86868b;
+  --label-quaternary: #c7c7cc;
+  --separator: #e5e5ea;
+  --navy: #1e1b39;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.006em;
+    font-optical-sizing: auto;
+  }
+}
+
+/* Type scale (named after Apple's text styles, sized for a laptop screen). */
+@layer components {
+  .t-large-title { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -0.025em; }
+  .t-title1 { font-size: 24px; line-height: 30px; font-weight: 700; letter-spacing: -0.022em; }
+  .t-title2 { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.02em; }
+  .t-title3 { font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.015em; }
+  .t-headline { font-size: 15px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; }
+  .t-body { font-size: 14px; line-height: 20px; }
+  .t-callout { font-size: 14px; line-height: 19px; }
+  .t-subheadline { font-size: 13px; line-height: 18px; }
+  .t-footnote { font-size: 12px; line-height: 16px; }
+  .t-caption1 { font-size: 11.5px; line-height: 15px; }
+  .t-caption2 { font-size: 11px; line-height: 13px; letter-spacing: 0.01em; }
+  .label-secondary { color: var(--label-secondary); }
+  .label-tertiary { color: var(--label-tertiary); }
+}

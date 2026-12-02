@@ -6,6 +6,8 @@ import { ReceiptFiles } from '../receipt-files';
 import type { PendingPurchase } from '../staff-setup';
 import { desktop } from '../desktop-backup';
 import type { ReceiptFields } from '../receipt-text';
+import { repeatable, shortcuts, weekdayName } from '../quick-fill';
+import { Repeat, Zap } from 'lucide-react';
 const ReceiptScanner = React.lazy(() => import('../receipt-scanner'));
 
 export function PurchasePage({
@@ -56,6 +58,33 @@ export function PurchasePage({
   });
   const update = (id: number, key: 'budget' | 'amount', value: string) =>
     setSplits((old) => old.map((s) => (s.id === id ? { ...s, [key]: value } : s)));
+  // With one allocation, the total also fills its amount until staff type a different amount.
+  const changeTotal = (value: string) => {
+    setSplits((old) =>
+      old.length === 1 && (!old[0].amount || old[0].amount === total) ? [{ ...old[0], amount: value }] : old,
+    );
+    setTotal(value);
+  };
+  const quick = !original && !pending;
+  const fill = (
+    fields: { supplier: string; type: string; description: string },
+    allocations: { budget: number; cents?: number }[],
+    totalCents?: number,
+  ) => {
+    for (const [name, value] of Object.entries(fields)) {
+      const input = form.current?.elements.namedItem(name);
+      if (input instanceof HTMLInputElement) input.value = value;
+    }
+    const dollars = (c?: number) => (c === undefined ? '' : (c / 100).toFixed(2));
+    setTotal(dollars(totalCents));
+    setSplits(allocations.map((a, i) => ({ id: next + i, budget: String(a.budget), amount: dollars(a.cents) })));
+    setNext(next + allocations.length);
+    requestAnimationFrame(() =>
+      form.current?.querySelector<HTMLInputElement>('input[name="total"]')?.focus(),
+    );
+  };
+  const habits = quick ? shortcuts(data, year) : [];
+  const recentPurchases = quick ? repeatable(data, year).slice(0, 15) : [];
   return (
     <Panel
       title={
@@ -88,6 +117,66 @@ export function PurchasePage({
             </React.Suspense>
           )}
         </details>
+      )}
+      {quick && (habits.length > 0 || recentPurchases.length > 0) && (
+        <div className="quick-fill" aria-label="Quick fill" role="group">
+          {habits.length > 0 && (
+            <div className="quick-row">
+              <span className="quick-label">
+                <Zap aria-hidden /> Quick fill
+              </span>
+              {habits.map((h) => (
+                <button
+                  type="button"
+                  key={h.key}
+                  className="chip"
+                  title={`${h.count} purchases · last on ${h.last.purchase_date}`}
+                  onClick={() =>
+                    fill(
+                      { supplier: h.supplier, type: h.purchase_type, description: h.description },
+                      h.budgets.map((budget) => ({ budget })),
+                    )
+                  }
+                >
+                  {h.supplier} · {h.purchase_type}
+                  <small>
+                    {[...new Set(h.last.allocations.map((a) => a.program))]
+                      .map((code) => data.programs.find((p) => p.code === code)?.name || code)
+                      .join(' + ')}
+                  </small>
+                  {h.weekday !== null && <small>Usually {weekdayName(h.weekday)}s</small>}
+                </button>
+              ))}
+            </div>
+          )}
+          {recentPurchases.length > 0 && (
+            <label className="quick-row">
+              <span className="quick-label">
+                <Repeat aria-hidden /> Repeat a past purchase
+              </span>
+              <select
+                value=""
+                onChange={(e) => {
+                  const t = recentPurchases.find((r) => String(r.id) === e.target.value);
+                  if (t)
+                    fill(
+                      { supplier: t.supplier, type: t.purchase_type, description: t.description },
+                      t.allocations.map((a) => ({ budget: a.budget_id, cents: a.cents })),
+                      t.cents,
+                    );
+                }}
+              >
+                <option value="">Choose a recent purchase…</option>
+                {recentPurchases.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.purchase_date} · {t.supplier} · {t.purchase_type} · {money(t.cents)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p className="muted">Fills the form below with today's date. Check the amount before saving.</p>
+        </div>
       )}
       <Form
         formRef={form}
@@ -125,7 +214,12 @@ export function PurchasePage({
         }}
       >
         <div className="twocol">
-          <Input name="date" label="Purchase date" type="date" defaultValue={source?.purchase_date} />
+          <Input
+            name="date"
+            label="Purchase date"
+            type="date"
+            defaultValue={source?.purchase_date ?? todayKey}
+          />
           <Input name="supplier" label="Supplier" defaultValue={source?.supplier} list="catalog-supplier" />
           <Input
             name="type"
@@ -138,12 +232,13 @@ export function PurchasePage({
         <label>
           Purchase total (CAD)
           <input
+            name="total"
             type="number"
             required
             min=".01"
             step=".01"
             value={total}
-            onChange={(e) => setTotal(e.target.value)}
+            onChange={(e) => changeTotal(e.target.value)}
           />
         </label>
         {original ? (
@@ -356,7 +451,8 @@ export function TransactionsPage({
     return () => {
       active = false;
     };
-  }, [api, version, year]);
+    // data changes after every save, so a confirmed purchase leaves this list.
+  }, [api, version, year, data]);
   const selected = pending.find((row) => String(row.id) === selectedId);
   return (
     <>
@@ -409,112 +505,62 @@ export function TransactionsPage({
     </>
   );
 }
+type HistoryAction = 'correct' | 'void' | 'refund' | 'receipts';
 export function History({
   data,
   year,
   save,
   busy,
   api,
+  initial,
 }: {
   data: Data;
   year: string;
   save: Save;
   busy: boolean;
   api: Api;
+  initial?: { query?: string; program?: string };
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initial?.query || '');
   const [month, setMonth] = useState('');
-  const [program, setProgram] = useState('');
+  const [program, setProgram] = useState(initial?.program || '');
   const [selected, setSelected] = useState('');
   const [correction, setCorrection] = useState('');
-  const rows = data.transactions.filter(
+  const [refundPick, setRefundPick] = useState<{ id: string; n: number }>();
+  const [receiptPick, setReceiptPick] = useState<{ id: string; n: number }>();
+  const inYear = data.transactions.filter((t) => t.allocations.some((a) => a.academic_year === year));
+  const confirmed = inYear.filter((t) => t.status === 'confirmed');
+  const rows = inYear.filter(
     (t) =>
-      t.allocations.some((a) => a.academic_year === year) &&
       (!month || t.purchase_date.startsWith(month)) &&
       (!program || t.allocations.some((a) => a.program === program)) &&
       JSON.stringify(t).toLowerCase().includes(query.toLowerCase()),
   );
+  // A row button fills in the matching form below the table and moves there.
+  const act = (action: HistoryAction, id: number) => {
+    const value = String(id);
+    if (action === 'correct') setCorrection(value);
+    if (action === 'void') setSelected(value);
+    if (action === 'refund') setRefundPick((old) => ({ id: value, n: (old?.n ?? 0) + 1 }));
+    if (action === 'receipts') setReceiptPick((old) => ({ id: value, n: (old?.n ?? 0) + 1 }));
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const target = document.getElementById('history-' + action);
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        const first =
+          action === 'correct'
+            ? target?.querySelector<HTMLElement>('form input')
+            : target?.querySelector<HTMLElement>('select');
+        first?.focus({ preventScroll: true });
+      }),
+    );
+  };
   return (
     <>
-      <Panel title="Correct a transaction">
-        <label>
-          Confirmed purchase
-          <select value={correction} onChange={(e) => setCorrection(e.target.value)}>
-            <option value="">Select a purchase</option>
-            {data.transactions
-              .filter((t) => t.status === 'confirmed' && t.allocations.some((a) => a.academic_year === year))
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  #{t.id} · {t.supplier} · {money(t.cents)}
-                </option>
-              ))}
-          </select>
-        </label>
-      </Panel>
-      {correction && (
-        <PurchasePage
-          key={correction}
-          original={data.transactions.find((t) => String(t.id) === correction && t.status === 'confirmed')}
-          data={data}
-          year={year}
-          save={async (path, body, method) => {
-            await save(path, body, method);
-            setCorrection('');
-          }}
-          busy={busy}
-          api={api}
-        />
-      )}
-      {!DEMO && (
-        <RefundForm
-          busy={busy}
-          save={save}
-          transactions={data.transactions.filter(
-            (t) => t.status === 'confirmed' && t.allocations.some((a) => a.academic_year === year),
-          )}
-        />
-      )}
-      {!DEMO && (
-        <ReceiptFiles
-          api={api}
-          transactions={data.transactions.filter((t) => t.allocations.some((a) => a.academic_year === year))}
-        />
-      )}
       <Panel title="Transaction history">
-        <Form
-          busy={busy}
-          button="Confirm void"
-          onSubmit={async (f) => {
-            if (
-              !window.confirm(
-                'Void this purchase and restore its balances? The original record will remain in history.',
-              )
-            )
-              throw new Error('No changes made.');
-            await save('/transactions/' + selected + '/void', { reason: field(f, 'reason') });
-            setSelected('');
-          }}
-        >
-          <label>
-            Purchase to void
-            <select required value={selected} onChange={(e) => setSelected(e.target.value)}>
-              <option value="">Select confirmed purchase</option>
-              {data.transactions
-                .filter(
-                  (t) => t.status === 'confirmed' && t.allocations.some((a) => a.academic_year === year),
-                )
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    #{t.id} · {t.supplier} · {money(t.cents)}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <Input name="reason" label="Reason for voiding" />
-        </Form>
         <p className="muted">
-          Voiding restores balances without deleting history. Use the linked correction form above to replace
-          a purchase atomically.
+          Use the buttons on a purchase to correct it, void it, record a refund or attach a receipt. Nothing
+          is deleted. Every change stays in this history with its reason.
         </p>
         <div className="filters">
           <label>
@@ -548,9 +594,10 @@ export function History({
                 <th>Date / ID</th>
                 <th>Supplier</th>
                 <th>Description</th>
-                <th>Total</th>
+                <th className="num">Total</th>
                 <th>Status</th>
                 <th>Allocations</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -561,12 +608,13 @@ export function History({
                     <small>#{t.id}</small>
                   </td>
                   <td>
-                    {t.supplier}
+                    <span className="cell-strong">{t.supplier}</span>
                     <small>{t.purchase_type}</small>
                   </td>
-                  <td>{t.description}</td>
-                  <td>
+                  <td className="muted">{t.description}</td>
+                  <td className={'num' + (t.status === 'voided' ? ' struck' : '')}>
                     {money(t.cents)}
+                    {!t.refunded_cents && <small>CAD</small>}
                     {!!t.refunded_cents && (
                       <small>
                         Refunded {money(t.refunded_cents)} · net {money(t.cents - t.refunded_cents)}
@@ -574,14 +622,16 @@ export function History({
                     )}
                   </td>
                   <td>
-                    {t.status}
+                    <span className={'badge ' + t.status}>
+                      {t.status === 'confirmed' ? 'Confirmed' : 'Voided'}
+                    </span>
                     {t.refunds?.map((r) => (
                       <small key={r.id}>
                         Refund {r.refund_date} · {money(r.cents)} · {r.reason}
                       </small>
                     ))}
                     {t.late_entry_reason && <small>Late entry: {t.late_entry_reason}</small>}
-                    <small>{t.void_reason}</small>
+                    {t.void_reason && <small>{t.void_reason}</small>}
                     {t.original_id && <small>Corrects #{t.original_id}</small>}
                     {t.replacement_id && <small>Replaced by #{t.replacement_id}</small>}
                   </td>
@@ -592,6 +642,30 @@ export function History({
                       </small>
                     ))}
                   </td>
+                  <td>
+                    <div className="row-actions" role="group" aria-label={'Actions for purchase #' + t.id}>
+                      {t.status === 'confirmed' && !t.refunded_cents && (
+                        <button type="button" className="secondary" onClick={() => act('correct', t.id)}>
+                          Correct
+                        </button>
+                      )}
+                      {t.status === 'confirmed' && (
+                        <button type="button" className="secondary danger" onClick={() => act('void', t.id)}>
+                          Void
+                        </button>
+                      )}
+                      {t.status === 'confirmed' && !DEMO && (
+                        <button type="button" className="secondary" onClick={() => act('refund', t.id)}>
+                          Refund
+                        </button>
+                      )}
+                      {!DEMO && (
+                        <button type="button" className="secondary" onClick={() => act('receipts', t.id)}>
+                          Receipts
+                        </button>
+                      )}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -599,6 +673,81 @@ export function History({
           {!rows.length && <p>No matching transactions.</p>}
         </div>
       </Panel>
+      <div id="history-correct" className="anchor">
+        <Panel title="Correct a transaction">
+          <label>
+            Confirmed purchase
+            <select value={correction} onChange={(e) => setCorrection(e.target.value)}>
+              <option value="">Select a purchase</option>
+              {confirmed.map((t) => (
+                <option key={t.id} value={t.id}>
+                  #{t.id} · {t.supplier} · {money(t.cents)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Panel>
+        {correction && (
+          <PurchasePage
+            key={correction}
+            original={data.transactions.find((t) => String(t.id) === correction && t.status === 'confirmed')}
+            data={data}
+            year={year}
+            save={async (path, body, method) => {
+              await save(path, body, method);
+              setCorrection('');
+            }}
+            busy={busy}
+            api={api}
+          />
+        )}
+      </div>
+      <div id="history-void" className="anchor">
+        <Panel title="Void a purchase">
+          <Form
+            busy={busy}
+            button="Confirm void"
+            danger
+            onSubmit={async (f) => {
+              if (
+                !window.confirm(
+                  'Void this purchase and restore its balances? The original record will remain in history.',
+                )
+              )
+                throw new Error('No changes made.');
+              await save('/transactions/' + selected + '/void', { reason: field(f, 'reason') });
+              setSelected('');
+            }}
+          >
+            <label>
+              Purchase to void
+              <select required value={selected} onChange={(e) => setSelected(e.target.value)}>
+                <option value="">Select confirmed purchase</option>
+                {confirmed.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    #{t.id} · {t.supplier} · {money(t.cents)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Input name="reason" label="Reason for voiding" />
+          </Form>
+          <p className="muted">
+            Voiding restores balances without deleting history. To replace a purchase with corrected details,
+            use Correct instead.
+          </p>
+        </Panel>
+      </div>
+      {!DEMO && (
+        <div id="history-refund" className="anchor">
+          <RefundForm busy={busy} save={save} transactions={confirmed} pick={refundPick} />
+        </div>
+      )}
+      {!DEMO && (
+        <div id="history-receipts" className="anchor">
+          <ReceiptFiles api={api} transactions={inYear} pick={receiptPick} />
+        </div>
+      )}
     </>
   );
 }

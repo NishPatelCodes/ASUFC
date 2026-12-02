@@ -24,8 +24,16 @@ async function encodeFile(file: File) {
   return btoa(binary);
 }
 
-export function ReceiptFiles({api, transactions}: {api: Api; transactions: Transaction[]}) {
+export function ReceiptFiles({api, transactions, pick}: {api: Api; transactions: Transaction[]; pick?: {id: string; n: number}}) {
   const [purchase, setPurchase] = useState('');
+  useEffect(() => {
+    if (!pick) return;
+    setPurchase(pick.id);
+    setReplacement('');
+    setReceipts(null);
+    setError('');
+    setStatus('');
+  }, [pick]);
   const [receipts, setReceipts] = useState<Receipt[] | null>(null);
   const [replacement, setReplacement] = useState('');
   const [busy, setBusy] = useState(false);

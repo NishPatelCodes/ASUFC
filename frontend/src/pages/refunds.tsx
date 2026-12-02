@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Transaction, cents, money } from '../api';
 import { Form, Input, Panel, Save, field } from '../ui';
 
@@ -7,12 +7,18 @@ export function RefundForm({
   transactions,
   save,
   busy,
+  pick,
 }: {
   transactions: Transaction[];
   save: Save;
   busy: boolean;
+  /** A purchase chosen with a row button in the history table. */
+  pick?: { id: string; n: number };
 }) {
   const [selected, setSelected] = useState('');
+  useEffect(() => {
+    if (pick) setSelected(pick.id);
+  }, [pick]);
   const purchase = transactions.find((t) => String(t.id) === selected);
   return (
     <Panel title="Record a refund">

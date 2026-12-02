@@ -14,7 +14,8 @@ import {
   AcademicPeriod,
   FundingTransfer,
 } from './api';
-import './style.css';
+import './brand-font';
+import './index.css';
 import { makeDemoApi } from './demo';
 import { desktop, DesktopBackup } from './desktop-backup';
 import { FinancialInsights } from './financial-insights';
@@ -28,6 +29,7 @@ import { TransactionsPage, History } from './pages/purchases';
 import { AuditLog, Reports } from './pages/reports';
 import { AcademicYears, Reconciliation, ExcelImport } from './pages/settings';
 import { Account, BankBalanceCheck } from './pages/accounts';
+import { AppShell, Brand, type HistoryFilter } from './shell';
 
 function Workspace({ api, logout, session }: { api: Api; logout?: () => void; session?: Session }) {
   const [year, setYear] = useState('2026-2027');
@@ -37,15 +39,20 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [version, setVersion] = useState(0);
+  // A search result can open History already filtered; the key resets History's own filters.
+  const [historyFilter, setHistoryFilter] = useState<{ filter?: HistoryFilter; n: number }>({ n: 0 });
   const heading = useRef<HTMLHeadingElement>(null);
-  const openPage = (next: Page) => {
+  const loadedYear = useRef('');
+  const openPage = (next: Page, filter?: HistoryFilter) => {
     setPage(next);
+    if (next === 'History') setHistoryFilter((old) => ({ filter, n: old.n + 1 }));
     setMessage('');
     requestAnimationFrame(() => heading.current?.focus());
   };
   useEffect(() => {
     let active = true;
-    setData(null);
+    // Keep the current page on screen while a save refreshes it; clear it only when the year changes.
+    if (loadedYear.current !== year) setData(null);
     setError('');
     Promise.all([
       api<Program[]>('/programs'),
@@ -59,18 +66,19 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
       api<CatalogEntry[]>('/catalog'),
     ])
       .then(([programs, funding, budgets, transactions, dashboard, audit, periods, transfers, catalog]) => {
-        if (active)
-          setData({
-            programs,
-            funding,
-            budgets,
-            transactions,
-            dashboard,
-            audit,
-            periods,
-            transfers,
-            catalog,
-          });
+        if (!active) return;
+        loadedYear.current = year;
+        setData({
+          programs,
+          funding,
+          budgets,
+          transactions,
+          dashboard,
+          audit,
+          periods,
+          transfers,
+          catalog,
+        });
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -79,6 +87,11 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
       active = false;
     };
   }, [api, year, version]);
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(''), 6000);
+    return () => clearTimeout(timer);
+  }, [message]);
   const save: Save = async (path, body, method = 'POST') => {
     setBusy(true);
     setMessage('');
@@ -90,40 +103,53 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
       setBusy(false);
     }
   };
+  const eyebrow = desktop
+    ? 'STAFF DESKTOP LEDGER'
+    : DEMO
+      ? 'PUBLIC DEMONSTRATION'
+      : import.meta.env.DEV
+        ? 'STAFF WORKSPACE · DEVELOPMENT'
+        : 'STAFF WORKSPACE';
+  const yearControl = (
+    <select
+      aria-label="Academic year"
+      value={year}
+      onChange={(e) => setYear(e.target.value)}
+      className="h-9 w-auto min-h-0 rounded-md border border-border bg-card px-2.5 py-0 text-sm shadow-xs"
+    >
+      {Array.from(
+        new Set([
+          year,
+          '2026-2027',
+          ...(data?.periods || []).map((p) => p.academic_year),
+          ...(data?.funding || []).map((f) => f.academic_year),
+        ]),
+      )
+        .sort()
+        .map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+    </select>
+  );
   return (
-    <div className="shell">
-      <a className="skip-link" href="#workspace-main">
-        Skip to content
-      </a>
-      <aside>
-        <div className="brand">
-          ASUFC<span>FINANCE WORKSPACE</span>
-        </div>
-        <nav aria-label="Finance workspace">
-          {pages.map((p) => (
-            <button
-              className={page === p ? 'active' : ''}
-              aria-current={page === p ? 'page' : undefined}
-              key={p}
-              onClick={() => openPage(p)}
-            >
-              {p}
-            </button>
-          ))}
-        </nav>
-        {session && !DEMO && (
-          <p className="signed-in">
-            Signed in as <strong>{session.username}</strong>
-            {session.role === 'admin' ? ' · Administrator' : ''}
-          </p>
-        )}
-        {logout && (
-          <button className="logout" onClick={logout}>
-            Sign out
-          </button>
-        )}
-      </aside>
-      <main id="workspace-main" tabIndex={-1}>
+    <AppShell
+      page={page}
+      go={openPage}
+      data={data}
+      year={year}
+      yearControl={yearControl}
+      eyebrow={eyebrow}
+      heading={
+        <h1 ref={heading} tabIndex={-1} className="outline-none">
+          {page}
+        </h1>
+      }
+      username={session?.username ?? (DEMO ? 'demo' : undefined)}
+      role={session?.role}
+      logout={logout}
+    >
         {DEMO && (
           <div className="demo-banner" role="note">
             <strong>Public demonstration — fictional data only.</strong> Changes stay in this tab and reset on
@@ -131,36 +157,17 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
             changes and period edits) are unavailable. Never enter real records.
           </div>
         )}
-        <header>
-          <div>
-            <div className="eyebrow">
-              {desktop ? 'STAFF DESKTOP LEDGER' : 'INTERNAL ADMINISTRATION · DEVELOPMENT'}
-            </div>
-            <h1 ref={heading} tabIndex={-1}>
-              {page}
-            </h1>
-          </div>
-          <label>
-            Academic year
-            <select aria-label="Academic year" value={year} onChange={(e) => setYear(e.target.value)}>
-              {Array.from(
-                new Set([
-                  year,
-                  '2026-2027',
-                  ...(data?.periods || []).map((p) => p.academic_year),
-                  ...(data?.funding || []).map((f) => f.academic_year),
-                ]),
-              )
-                .sort()
-                .map((y) => (
-                  <option key={y}>{y}</option>
-                ))}
-            </select>
-          </label>
-        </header>
         {message && (
-          <p role="status" className="success">
+          <p role="status" className="success toast">
             {message}
+            <button
+              type="button"
+              className="toast-close"
+              aria-label="Dismiss message"
+              onClick={() => setMessage('')}
+            >
+              ×
+            </button>
           </p>
         )}
         {error ? (
@@ -170,7 +177,7 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
         ) : !data ? (
           <p>Loading financial records…</p>
         ) : page === 'Overview' ? (
-          <Overview data={data} year={year} openPage={openPage} />
+          <Overview data={data} year={year} openPage={openPage} api={api} />
         ) : page === 'Funding & grants' ? (
           <FundingPage data={data} year={year} save={save} busy={busy} api={api} />
         ) : page === 'Programs & budgets' ? (
@@ -178,7 +185,15 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
         ) : page === 'Transactions' ? (
           <TransactionsPage key={year} data={data} year={year} save={save} busy={busy} api={api} />
         ) : page === 'History' ? (
-          <History key={year} data={data} year={year} save={save} busy={busy} api={api} />
+          <History
+            key={year + historyFilter.n}
+            data={data}
+            year={year}
+            save={save}
+            busy={busy}
+            api={api}
+            initial={historyFilter.filter}
+          />
         ) : page === 'Audit log' ? (
           <AuditLog events={data.audit} />
         ) : page === 'Reports' ? (
@@ -221,8 +236,7 @@ function Workspace({ api, logout, session }: { api: Api; logout?: () => void; se
             />
           </>
         )}
-      </main>
-    </div>
+    </AppShell>
   );
 }
 function WebApp() {
@@ -263,11 +277,17 @@ function WebApp() {
     );
   return (
     <div className="login">
-      <Panel title="ASUFC Finance">
-        <p>
+      <section className="panel">
+        <div className="mb-6">
+          <Brand />
+        </div>
+        <h2 className="mb-1 text-lg">{DEMO ? 'ASUFC Finance demo' : 'Sign in'}</h2>
+        <p className="muted mt-0 mb-5">
           {DEMO
             ? 'Public demonstration. All records are fictional. No server or real authentication is connected.'
-            : 'Staff-only development workspace. Use fictional records only.'}
+            : import.meta.env.DEV
+              ? 'Development workspace. Use fictional records only.'
+              : 'Sign in with your own staff account.'}
         </p>
         {DEMO ? (
           <button
@@ -310,7 +330,7 @@ function WebApp() {
             <button disabled={busy}>Sign in</button>
           </form>
         )}
-      </Panel>
+      </section>
     </div>
   );
 }

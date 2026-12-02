@@ -71,7 +71,7 @@ test('public build loads and simulates financial workflows without API traffic',
  await page.getByLabel('Purchase to void').selectOption(await option.getAttribute('value')||'');
  await page.getByLabel('Reason for voiding').fill('Demo test');page.once('dialog',d=>d.accept());
  await page.getByRole('button',{name:'Confirm void'}).click();
- await expect(page.getByRole('row').filter({hasText:'Demo test shop'})).toContainText('voided');
+ await expect(page.getByRole('row').filter({hasText:'Demo test shop'})).toContainText(/voided/i);
  await page.reload();await page.getByRole('button',{name:'Enter public demo'}).click();
  await expect(page.locator('.metric').filter({hasText:'Cash remaining'})).toContainText('12,750.00');
  expect(loadedAssets).toEqual(new Set(['script', 'stylesheet']));

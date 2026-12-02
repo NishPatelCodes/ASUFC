@@ -9,7 +9,9 @@ import type {
   AuditEvent,
   FundingReceipt,
   Dashboard,
+  OverviewCharts,
 } from './api';
+import { expiryRows, paceRows, runway, weekRows } from './chart-math';
 type PurchaseInput = {
   purchase_date: string;
   supplier: string;
@@ -177,6 +179,76 @@ export function makeDemoApi(): Api {
         unallocated_cents: f.received_cents - bs.reduce((s, b) => s + b.cents, 0),
       };
     });
+  const overviewCharts = (y: string): OverviewCharts => {
+    const now = new Date().toLocaleDateString('en-CA');
+    const period = periods.find((row) => row.academic_year === y);
+    const start = period?.starts_on ?? null,
+      end = period?.ends_on ?? null;
+    const fs = fundRows().filter((f) => f.academic_year === y);
+    const bs = budgetRows().filter((b) => b.academic_year === y);
+    const daily: Record<'cash' | 'credit', Record<string, number>> = { cash: {}, credit: {} };
+    for (const t of active())
+      for (const a of t.allocations)
+        if (a.academic_year === y) {
+          const kind = a.kind as 'cash' | 'credit';
+          daily[kind][t.purchase_date] = (daily[kind][t.purchase_date] ?? 0) + a.cents;
+        }
+    return {
+      year: y,
+      today: now,
+      starts_on: start,
+      ends_on: end,
+      runway: (['cash', 'credit'] as const).map((kind) => {
+        const own = fs.filter((f) => f.kind === kind);
+        return runway(
+          kind,
+          daily[kind],
+          own.reduce((sum, f) => sum + f.capacity_cents, 0),
+          own.reduce((sum, f) => sum + f.expected_cents - f.received_cents, 0),
+          start,
+          end,
+          now,
+        );
+      }),
+      expiry: expiryRows(
+        fs.map((f) => ({
+          id: f.id,
+          name: f.name,
+          kind: f.kind,
+          expiry: f.expiry,
+          capacity_cents: f.capacity_cents,
+          remaining_cents: f.remaining_cents,
+        })),
+        now,
+      ),
+      pace: paceRows(
+        programs
+          .filter((row) => bs.some((b) => b.program_code === row.code))
+          .map((row) => {
+            const own = bs.filter((b) => b.program_code === row.code);
+            return {
+              code: row.code,
+              name: row.name,
+              allocated_cents: own.reduce((sum, b) => sum + b.cents, 0),
+              spent_cents: own.reduce((sum, b) => sum + b.cents - b.remaining, 0),
+            };
+          }),
+        start,
+        end,
+        now,
+      ),
+      week: weekRows(
+        Object.fromEntries(
+          [...new Set([...Object.keys(daily.cash), ...Object.keys(daily.credit)])].map((day) => [
+            day,
+            (daily.cash[day] ?? 0) + (daily.credit[day] ?? 0),
+          ]),
+        ),
+        start,
+        now,
+      ),
+    };
+  };
   const findFund = (id: number) => funding.find((f) => f.id === id) || fail('Unknown demo funding');
   const findBudget = (id: number) => budgetRows().find((b) => b.id === id) || fail('Unknown demo budget');
   const purchase = (p: PurchaseInput): Transaction => {
@@ -370,7 +442,8 @@ export function makeDemoApi(): Api {
               }),
           };
           out = dashboard;
-        } else if (p === '/reports/spending') out = report(q);
+        } else if (p === '/reports/overview-charts') out = overviewCharts(y);
+        else if (p === '/reports/spending') out = report(q);
         else if (p === '/reports/reconciliation')
           out = {
             year: y,

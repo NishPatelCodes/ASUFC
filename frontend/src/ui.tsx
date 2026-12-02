@@ -112,12 +112,15 @@ export function Form({
   button,
   busy,
   formRef,
+  danger = false,
 }: {
   children: React.ReactNode;
   onSubmit: (data: FormData) => Promise<void>;
   button: string;
   busy: boolean;
   formRef?: React.Ref<HTMLFormElement>;
+  /** Style the submit button as a destructive action. */
+  danger?: boolean;
 }) {
   const [error, setError] = useState('');
   return (
@@ -141,7 +144,7 @@ export function Form({
           {error}
         </p>
       )}
-      <button disabled={busy} type="submit">
+      <button disabled={busy} type="submit" className={danger ? 'danger' : undefined}>
         {button}
       </button>
     </form>
@@ -203,5 +206,18 @@ export function CatalogSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+/** A section that starts folded, for tasks staff need less often. */
+export function Fold({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+  return (
+    <details className="fold">
+      <summary>
+        <span>{title}</span>
+        <small>{hint}</small>
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
   );
 }

@@ -194,3 +194,64 @@ export type BankStatement = {
 };
 export type StaffAccount = { username: string; role: 'admin' | 'staff'; active: boolean; created_at: string };
 export type Session = { username: string; role?: 'admin' | 'staff' };
+
+/** Numbers behind the Overview charts, calculated on the server. */
+export type RunwayPoint = { date: string; spent_cents: number };
+export type Runway = {
+  kind: 'cash' | 'credit';
+  available_cents: number;
+  expected_cents: number;
+  spent_cents: number;
+  points: RunwayPoint[];
+  projection: {
+    from: string;
+    to: string;
+    start_cents: number;
+    end_cents: number;
+    daily_cents: number;
+    window_days: number;
+  } | null;
+  runs_out_on: string | null;
+  status: string;
+};
+export type ExpiryRow = {
+  id: number;
+  name: string;
+  kind: 'cash' | 'credit';
+  expiry: string | null;
+  days_left: number | null;
+  capacity_cents: number;
+  remaining_cents: number;
+  status: 'expired' | 'soon' | 'ok' | 'none' | 'done';
+  note: string;
+};
+export type PaceRow = {
+  code: string;
+  name: string;
+  allocated_cents: number;
+  spent_cents: number;
+  used_percent: number;
+  pace_cents: number | null;
+  pace_percent: number | null;
+  status: 'fast' | 'slow' | 'on_pace' | 'over' | 'unknown';
+  note: string;
+};
+export type OverviewCharts = {
+  year: string;
+  today: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  runway: Runway[];
+  expiry: ExpiryRow[];
+  pace: PaceRow[];
+  week: WeekSummary;
+};
+export type WeekSummary = {
+  from: string;
+  to: string;
+  spent_cents: number;
+  weeks: { from: string; spent_cents: number }[];
+  average_cents: number | null;
+  status: 'high' | 'usual' | 'unknown';
+  note: string;
+};

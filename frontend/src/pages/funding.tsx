@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { cents, money, Program, Funding, FundingEligibility, Api, FundingReceipt } from '../api';
-import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form } from '../ui';
+import { DEMO, Data, Save, field, Input, ProgramSelect, Panel, Form, Fold } from '../ui';
 
 export const carryLabel = (funding: Funding) =>
   funding.carry_eligible ? 'Allowed' : funding.carry_prohibited ? 'Prohibited' : 'To confirm';
@@ -76,6 +76,9 @@ export function FundingPage({
   const rows = data.funding.filter((f) => f.academic_year === year);
   return (
     <>
+      <Panel title="Funding records">
+        <FundingTable rows={rows} />
+      </Panel>
       <div className="twocol">
         <Panel title="Add funding">
           <Form
@@ -113,17 +116,6 @@ export function FundingPage({
           >
             <Input name="name" label="Funding source" />
             <Input name="organization" label="Funding organization" required={false} />
-            <Input name="source_type" label="Funding classification" required={false} />
-            <label>
-              Recurring funding
-              <select name="recurring">
-                <option value="no">No / not confirmed</option>
-                <option value="yes">Yes</option>
-              </select>
-            </label>
-            <Input name="expected_date" label="Expected receipt date" type="date" required={false} />
-            <Input name="received_on" label="Actual receipt date (if known)" type="date" required={false} />
-            <Input name="notes" label="Grant notes" required={false} />
             <label>
               Funding type
               <select name="kind">
@@ -133,6 +125,17 @@ export function FundingPage({
             </label>
             <Input name="award" label="Total award (CAD)" type="number" />
             <Input name="received" label="Confirmed received (CAD)" type="number" defaultValue="0" />
+            <Input name="received_on" label="Actual receipt date (if known)" type="date" required={false} />
+            <Input name="expected_date" label="Expected receipt date" type="date" required={false} />
+            <label>
+              Recurring funding
+              <select name="recurring">
+                <option value="no">No / not confirmed</option>
+                <option value="yes">Yes</option>
+              </select>
+            </label>
+            <Input name="source_type" label="Funding classification" required={false} />
+            <Input name="notes" label="Grant notes" required={false} />
             {DEMO ? (
               <>
                 <label>
@@ -196,11 +199,11 @@ export function FundingPage({
           </Form>
         </Panel>
       </div>
-      <Panel title="Funding records">
-        <FundingTable rows={rows} />
-      </Panel>
       {!DEMO && (
-        <>
+        <Fold
+          title="Change an existing funding source"
+          hint="Spending rules, expiry date, award amount, pledge status or returning money to a funder"
+        >
           <FundingRulesForm programs={data.programs} rows={rows} save={save} busy={busy} />
           <FundingExpiryForm rows={rows} save={save} busy={busy} />
           <FundingAwardForm rows={rows} save={save} busy={busy} />
@@ -208,10 +211,12 @@ export function FundingPage({
             <FundingCommitmentForm rows={rows} save={save} busy={busy} />
             <FundingReturnForm rows={rows} save={save} busy={busy} />
           </div>
-        </>
+        </Fold>
       )}
-      <ReceiptHistory api={api} rows={rows} />
-      <CarryForward data={data} year={year} save={save} busy={busy} />
+      <Fold title="Receipts, carry-forward and transfers" hint="Receipt history and year-end transfers">
+        <ReceiptHistory api={api} rows={rows} />
+        <CarryForward data={data} year={year} save={save} busy={busy} />
+      </Fold>
     </>
   );
 }
@@ -533,6 +538,7 @@ export function CarryForward({
         <Form
           busy={busy}
           button="Reverse transfer"
+          danger
           onSubmit={async (f) => {
             if (!window.confirm('Reverse this transfer?')) throw new Error('No changes made.');
             await save('/funding-transfers/' + field(f, 'transfer') + '/reverse', {
@@ -666,6 +672,7 @@ function FundingReturnForm({ rows, save, busy }: { rows: Funding[]; save: Save; 
       <Form
         busy={busy}
         button="Record return"
+        danger
         onSubmit={async (f) => {
           if (!window.confirm('Record this return to the funder? It cannot be edited afterwards.'))
             throw new Error('No changes made.');

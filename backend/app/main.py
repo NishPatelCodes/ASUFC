@@ -22,6 +22,7 @@ from .suggestions import suggest_allocations
 from .receipt_files import register_receipts
 from .catalog import canonical, canonical_rules, register_catalog
 from .ledger import register_ledger
+from .charts import register_charts
 
 def db():
     return psycopg.connect(row_factory=dict_row)
@@ -1000,5 +1001,6 @@ def purchase_type_restriction(funding_id: int, change: PurchaseTypeRestriction):
 register_auth(app, router, db, audit, staff)
 register_catalog(router, db, audit)
 register_ledger(router, db, audit, bad)
+register_charts(router, db, validate_year_label)
 register_receipts(router, db, audit, staff)
 app.include_router(router)
